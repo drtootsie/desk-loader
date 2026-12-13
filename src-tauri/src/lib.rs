@@ -13,9 +13,10 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewUrl,
     WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 use usage::{UsageSummary, UsageTracker};
@@ -259,6 +260,12 @@ fn fetch_status_widget(state: State<AppState>) -> Result<Option<health::StatusWi
 }
 
 #[tauri::command]
+fn get_repo_statuses(state: State<AppState>) -> Result<Vec<health::RepoStatus>, String> {
+    let repos = state.config.lock().map_err(|e| e.to_string())?.repos.clone();
+    Ok(health::inspect_repos(&repos))
+}
+
+#[tauri::command]
 fn check_for_updates() -> Result<health::UpdateInfo, String> {
     health::check_github_release(env!("CARGO_PKG_VERSION"))
 }
@@ -351,9 +358,11 @@ pub fn run() {
     let cfg = load_config();
     let bridge_enabled = cfg.bridge.enabled;
     let bridge_port = cfg.bridge.port;
+    let hotkey_cfg = cfg.hotkey.clone();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState {
             config: Mutex::new(cfg),
             pty: PtyManager::default(),
@@ -373,6 +382,21 @@ pub fn run() {
         .setup(move |app| {
             if bridge_enabled {
                 bridge::start_bridge(app.handle().clone(), bridge_port);
+            }
+
+            if let Some(hotkey) = hotkey_cfg.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if let Err(err) = app.global_shortcut().on_shortcut(hotkey, |app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        if let Some(w) = app.get_webview_window("loader") {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("desk://open-palette", ());
+                    }
+                }) {
+                    eprintln!("desk-loader: global shortcut '{hotkey}' unavailable: {err}");
+                }
             }
 
             let show_item = MenuItem::with_id(app, "show", "Show Loader", true, None::<&str>)?;
@@ -413,6 +437,7 @@ pub fn run() {
             launch_app,
             get_usage_summary,
             get_workspace_health,
+            get_repo_statuses,
             launch_kiro_repo,
             fetch_status_widget,
             check_for_updates,

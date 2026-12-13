@@ -127,6 +127,7 @@ export default function App() {
   const [usage, setUsage] = useState(null);
   const [healthView, setHealthView] = useState(false);
   const [workspaceHealth, setWorkspaceHealth] = useState(null);
+  const [repoStatuses, setRepoStatuses] = useState([]);
   const [statusWidget, setStatusWidget] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
@@ -138,14 +139,16 @@ export default function App() {
 
   const refreshHealth = async () => {
     try {
-      const [u, wh, sw] = await Promise.all([
+      const [u, wh, sw, rs] = await Promise.all([
         invoke('get_usage_summary').catch(() => null),
         invoke('get_workspace_health').catch(() => null),
         invoke('fetch_status_widget').catch(() => null),
+        invoke('get_repo_statuses').catch(() => []),
       ]);
       if (u) setUsage(u);
       if (wh) setWorkspaceHealth(wh);
       setStatusWidget(sw);
+      if (Array.isArray(rs)) setRepoStatuses(rs);
     } catch {
       // ignore in browser preview mode
     }
@@ -169,7 +172,21 @@ export default function App() {
     })();
 
     const timer = setInterval(refreshHealth, 15000);
-    return () => clearInterval(timer);
+    let unlistenPalette = () => {};
+    listen('desk://open-palette', () => {
+      setPaletteQuery('');
+      setPaletteOpen(true);
+      setTimeout(() => paletteInputRef.current?.focus(), 0);
+    })
+      .then((fn) => {
+        unlistenPalette = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      clearInterval(timer);
+      unlistenPalette();
+    };
   }, []);
 
   useEffect(() => {
@@ -494,6 +511,43 @@ export default function App() {
               </div>
 
               <div className="health-card">
+                <h3>Kiro &amp; AI-DLC Repos</h3>
+                {repoStatuses.length > 0 ? (
+                  <ul className="health-list">
+                    {repoStatuses.map((r) => (
+                      <li key={r.id}>
+                        <span>
+                          <strong>{r.name}</strong>{' '}
+                          {r.branch && <span className="pill">{r.branch}</span>}{' '}
+                          {r.tasks_total > 0 && (
+                            <span className="pill">
+                              {r.tasks_done}/{r.tasks_total} tasks
+                            </span>
+                          )}
+                          {r.tasks_total === 0 && r.spec_count > 0 && (
+                            <span className="pill">{r.spec_count} specs</span>
+                          )}
+                          {r.has_aidlc && <span className="pill">AI-DLC</span>}
+                          {!r.exists && <span className="widget-pill tone-bad">missing</span>}
+                        </span>
+                        <button
+                          type="button"
+                          className="app-btn"
+                          onClick={() => handleLaunchKiro(r.id, r.name)}
+                        >
+                          Open
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="health-sub">
+                    Add <code>[[repos]]</code> entries in <code>desk-loader.toml</code> to see Git branch and Kiro/AI-DLC task progress.
+                  </p>
+                )}
+              </div>
+
+              <div className="health-card">
                 <h3>Updates (GitHub Releases)</h3>
                 <p className="health-metric">
                   v{updateInfo?.current_version ?? workspaceHealth?.version ?? '0.1.0'}
@@ -556,20 +610,30 @@ export default function App() {
                 .filter((r) =>
                   `${r.name} ${r.path} ${r.group || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())
                 )
-                .map((r) => (
-                  <button
-                    key={`repo-${r.id}`}
-                    type="button"
-                    className="palette-item"
-                    onClick={() => handleLaunchKiro(r.id, r.name)}
-                  >
-                    <span>
-                      <strong>Kiro: {r.name}</strong>
-                      <small>{r.path}</small>
-                    </span>
-                    {r.group && <span className="pill">{r.group}</span>}
-                  </button>
-                ))}
+                .map((r) => {
+                  const rs = repoStatuses.find((s) => s.id === r.id);
+                  return (
+                    <button
+                      key={`repo-${r.id}`}
+                      type="button"
+                      className="palette-item"
+                      onClick={() => handleLaunchKiro(r.id, r.name)}
+                    >
+                      <span>
+                        <strong>Kiro: {r.name}</strong>
+                        <small>
+                          {r.path}
+                          {rs?.branch ? ` • ${rs.branch}` : ''}
+                          {rs?.tasks_total > 0 ? ` • ${rs.tasks_done}/${rs.tasks_total} tasks` : ''}
+                        </small>
+                      </span>
+                      <span>
+                        {rs?.has_aidlc && <span className="pill">AI-DLC</span>}{' '}
+                        {r.group && <span className="pill">{r.group}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
               {(config?.apps ?? [])
                 .filter((a) =>
                   `${a.name} ${a.url} ${a.profile || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())

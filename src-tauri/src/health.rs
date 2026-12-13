@@ -1,6 +1,9 @@
+use crate::config::RepoEntry;
 use crate::usage::UsageSummary;
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -22,6 +25,20 @@ fn default_tone() -> String {
 pub struct PortStatus {
     pub port: u16,
     pub open: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RepoStatus {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub group: Option<String>,
+    pub exists: bool,
+    pub branch: Option<String>,
+    pub spec_count: usize,
+    pub tasks_done: usize,
+    pub tasks_total: usize,
+    pub has_aidlc: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,6 +92,104 @@ pub fn probe_ports(ports: &[u16]) -> Vec<PortStatus> {
             let addr: SocketAddr = ([127, 0, 0, 1], port).into();
             let open = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok();
             PortStatus { port, open }
+        })
+        .collect()
+}
+
+fn expand_repo_path(raw: &str) -> PathBuf {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+fn read_git_branch(root: &Path) -> Option<String> {
+    let head = fs::read_to_string(root.join(".git/HEAD")).ok()?;
+    let trimmed = head.trim();
+    if let Some(r) = trimmed.strip_prefix("ref: refs/heads/") {
+        Some(r.to_string())
+    } else if trimmed.len() >= 7 {
+        Some(trimmed[..7].to_string())
+    } else {
+        None
+    }
+}
+
+fn count_markdown_tasks(content: &str) -> (usize, usize) {
+    let mut done = 0;
+    let mut total = 0;
+    for line in content.lines() {
+        let t = line.trim_start();
+        if t.starts_with("- [x] ") || t.starts_with("- [X] ") {
+            done += 1;
+            total += 1;
+        } else if t.starts_with("- [ ] ") {
+            total += 1;
+        }
+    }
+    (done, total)
+}
+
+fn read_kiro_stats(root: &Path) -> (usize, usize, usize, bool) {
+    let has_aidlc = root.join(".aidlc").is_dir() || root.join("aidlc-docs").is_dir();
+    let specs_dir = root.join(".kiro/specs");
+    let mut spec_count = 0;
+    let mut tasks_done = 0;
+    let mut tasks_total = 0;
+
+    if let Ok(entries) = fs::read_dir(&specs_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                spec_count += 1;
+                if let Ok(tasks_md) = fs::read_to_string(p.join("tasks.md")) {
+                    let (d, t) = count_markdown_tasks(&tasks_md);
+                    tasks_done += d;
+                    tasks_total += t;
+                }
+            }
+        }
+    }
+
+    (spec_count, tasks_done, tasks_total, has_aidlc)
+}
+
+pub fn inspect_repos(repos: &[RepoEntry]) -> Vec<RepoStatus> {
+    repos
+        .iter()
+        .map(|repo| {
+            let root = expand_repo_path(&repo.path);
+            let exists = root.is_dir();
+            if !exists {
+                return RepoStatus {
+                    id: repo.id.clone(),
+                    name: repo.name.clone(),
+                    path: repo.path.clone(),
+                    group: repo.group.clone(),
+                    exists: false,
+                    branch: None,
+                    spec_count: 0,
+                    tasks_done: 0,
+                    tasks_total: 0,
+                    has_aidlc: false,
+                };
+            }
+            let branch = read_git_branch(&root);
+            let (spec_count, tasks_done, tasks_total, has_aidlc) = read_kiro_stats(&root);
+            RepoStatus {
+                id: repo.id.clone(),
+                name: repo.name.clone(),
+                path: repo.path.clone(),
+                group: repo.group.clone(),
+                exists: true,
+                branch,
+                spec_count,
+                tasks_done,
+                tasks_total,
+                has_aidlc,
+            }
         })
         .collect()
 }
@@ -153,7 +268,9 @@ pub fn check_github_release(current_version: &str) -> Result<UpdateInfo, String>
 
 #[cfg(test)]
 mod tests {
-    use super::{is_newer_version, probe_ports};
+    use super::{inspect_repos, is_newer_version, probe_ports};
+    use crate::config::RepoEntry;
+    use std::fs;
     use std::net::TcpListener;
 
     #[test]
@@ -176,5 +293,36 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert!(results[0].open);
         assert!(!results[1].open);
+    }
+
+    #[test]
+    fn inspects_kiro_specs_and_git_branch() {
+        let tmp = std::env::temp_dir().join(format!("desk-loader-repo-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join(".git")).unwrap();
+        fs::write(tmp.join(".git/HEAD"), "ref: refs/heads/feat/aidlc\n").unwrap();
+        fs::create_dir_all(tmp.join("aidlc-docs")).unwrap();
+        fs::create_dir_all(tmp.join(".kiro/specs/iam-sync")).unwrap();
+        fs::write(
+            tmp.join(".kiro/specs/iam-sync/tasks.md"),
+            "- [x] Design schema\n- [ ] Wire OAuth\n- [X] Add tests\n",
+        )
+        .unwrap();
+
+        let statuses = inspect_repos(&[RepoEntry {
+            id: "iam".into(),
+            name: "IAM".into(),
+            path: tmp.to_string_lossy().into_owned(),
+            group: Some("IAM".into()),
+        }]);
+        assert_eq!(statuses.len(), 1);
+        assert!(statuses[0].exists);
+        assert_eq!(statuses[0].branch.as_deref(), Some("feat/aidlc"));
+        assert_eq!(statuses[0].spec_count, 1);
+        assert_eq!(statuses[0].tasks_done, 2);
+        assert_eq!(statuses[0].tasks_total, 3);
+        assert!(statuses[0].has_aidlc);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

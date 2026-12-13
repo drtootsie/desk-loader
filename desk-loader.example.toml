@@ -1,6 +1,9 @@
 # Desk Loader configuration (~/.config/desk-loader/config.toml or ./desk-loader.toml)
 # Adaptive layouts automatically select `single`, `dual`, or `triple` based on connected monitors.
 
+# Optional global OS shortcut to summon Desk Loader + open Ctrl+K Command Palette (set "" to disable):
+hotkey = "Ctrl+Shift+Space"
+
 # Optional local status widget JSON endpoint (e.g. from your Local Dashboard):
 # Expected JSON: { "label": "Readiness", "value": "GREEN · RHR 48 · HRV 62", "tone": "good", "detail": "..." }
 # status_widget_url = "http://localhost:8000/api/status-widget"

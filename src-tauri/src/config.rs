@@ -69,6 +69,8 @@ pub struct MonitorProfile {
 pub struct DeskConfig {
     pub terminal: TerminalConfig,
     pub bridge: BridgeConfig,
+    #[serde(default = "default_hotkey")]
+    pub hotkey: Option<String>,
     #[serde(default)]
     pub status_widget_url: Option<String>,
     #[serde(default)]
@@ -81,6 +83,10 @@ pub struct DeskConfig {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_hotkey() -> Option<String> {
+    Some("Ctrl+Shift+Space".into())
 }
 
 impl Default for DeskConfig {
@@ -146,6 +152,7 @@ impl Default for DeskConfig {
                 port: 47890,
                 enabled: true,
             },
+            hotkey: default_hotkey(),
             status_widget_url: None,
             ports: vec![],
             repos: vec![],

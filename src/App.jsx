@@ -125,16 +125,30 @@ export default function App() {
   const [urlInput, setUrlInput] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [usage, setUsage] = useState(null);
+  const [healthView, setHealthView] = useState(false);
+  const [workspaceHealth, setWorkspaceHealth] = useState(null);
+  const [statusWidget, setStatusWidget] = useState(null);
+  const [updateInfo, setUpdateInfo] = useState(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const urlInputRef = useRef(null);
   const nextTabId = useRef(2);
 
-  useEffect(() => {
-    const refreshUsage = () => {
-      invoke('get_usage_summary')
-        .then(setUsage)
-        .catch(() => {});
-    };
+  const refreshHealth = async () => {
+    try {
+      const [u, wh, sw] = await Promise.all([
+        invoke('get_usage_summary').catch(() => null),
+        invoke('get_workspace_health').catch(() => null),
+        invoke('fetch_status_widget').catch(() => null),
+      ]);
+      if (u) setUsage(u);
+      if (wh) setWorkspaceHealth(wh);
+      setStatusWidget(sw);
+    } catch {
+      // ignore in browser preview mode
+    }
+  };
 
+  useEffect(() => {
     (async () => {
       try {
         const [cfg, mons, preview] = await Promise.all([
@@ -145,13 +159,13 @@ export default function App() {
         setConfig(cfg);
         setMonitors(mons);
         setActiveProfile(preview[0]);
-        refreshUsage();
+        refreshHealth();
       } catch (err) {
         setStatusMsg(`Preview mode (${err})`);
       }
     })();
 
-    const timer = setInterval(refreshUsage, 15000);
+    const timer = setInterval(refreshHealth, 15000);
     return () => clearInterval(timer);
   }, []);
 
@@ -186,6 +200,24 @@ export default function App() {
     const id = nextTabId.current++;
     setTabs((prev) => [...prev, { id, title: `Ubuntu ${id}` }]);
     setActiveTab(id);
+    setHealthView(false);
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await invoke('check_for_updates');
+      setUpdateInfo(info);
+      setStatusMsg(
+        info.update_available
+          ? `Update available: v${info.latest_version}`
+          : `Up to date (v${info.current_version})`
+      );
+    } catch (err) {
+      setStatusMsg(`Update check failed: ${err}`);
+    } finally {
+      setCheckingUpdate(false);
+    }
   };
 
   const handleLaunchApp = async (appId) => {
@@ -310,8 +342,11 @@ export default function App() {
           <button
             key={t.id}
             type="button"
-            className={`tab-btn ${t.id === activeTab ? 'active' : ''}`}
-            onClick={() => setActiveTab(t.id)}
+            className={`tab-btn ${!healthView && t.id === activeTab ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab(t.id);
+              setHealthView(false);
+            }}
           >
             {t.title}
           </button>
@@ -319,12 +354,134 @@ export default function App() {
         <button type="button" className="tab-add" onClick={addTab} title="New Ubuntu tab (Ctrl+Shift+T)">
           + Ubuntu
         </button>
+        <button
+          type="button"
+          className={`tab-btn tab-health ${healthView ? 'active' : ''}`}
+          onClick={() => {
+            setHealthView(true);
+            refreshHealth();
+          }}
+          title="Workspace Health, Readiness Pill & Updates"
+        >
+          Health & Updates
+        </button>
       </div>
 
       <main className="terminal-stage">
         {tabs.map((t) => (
-          <TerminalPane key={t.id} tabId={t.id} active={t.id === activeTab} />
+          <TerminalPane key={t.id} tabId={t.id} active={!healthView && t.id === activeTab} />
         ))}
+        {healthView && (
+          <section className="health-panel" aria-label="Workspace Health and Updates">
+            <div className="health-grid">
+              <div className="health-card">
+                <h3>Focus & Comms Telemetry</h3>
+                <p className="health-metric">
+                  {usage
+                    ? `${Math.round(
+                        (usage.deep_work_sec /
+                          Math.max(1, usage.deep_work_sec + usage.comms_sec)) *
+                          100
+                      )}% Focus`
+                    : 'No usage yet'}
+                </p>
+                <p className="health-sub">
+                  Focus: {formatDuration(usage?.deep_work_sec)} • Comms: {formatDuration(usage?.comms_sec)} •{' '}
+                  {usage?.switches ?? 0} switches
+                </p>
+                {usage?.by_window && Object.keys(usage.by_window).length > 0 && (
+                  <ul className="health-list">
+                    {Object.entries(usage.by_window)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([win, secs]) => (
+                        <li key={win}>
+                          <span>{win}</span>
+                          <strong>{formatDuration(secs)}</strong>
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="health-card">
+                <h3>WSL2 & System Health</h3>
+                <p className="health-metric">
+                  {workspaceHealth?.wsl_distro ?? config?.terminal?.distro ?? 'Ubuntu'}
+                </p>
+                <p className="health-sub">
+                  Status: {workspaceHealth?.wsl_running ? 'Online' : 'Offline'} • Uptime:{' '}
+                  {workspaceHealth?.wsl_uptime ?? '—'}
+                </p>
+                <p className="health-sub">
+                  Desk Loader v{workspaceHealth?.version ?? '0.1.0'} • Profile: {activeProfile}
+                </p>
+                <div className="health-actions">
+                  <button type="button" className="app-btn" onClick={refreshHealth}>
+                    Refresh
+                  </button>
+                  <button type="button" className="app-btn" onClick={() => handleLaunchApp('dashboard')}>
+                    Open Full Health Dashboard
+                  </button>
+                </div>
+              </div>
+
+              <div className="health-card">
+                <h3>External Status Widget</h3>
+                {statusWidget ? (
+                  <>
+                    <p className={`health-metric tone-${statusWidget.tone || 'neutral'}`}>
+                      {statusWidget.label}: {statusWidget.value}
+                    </p>
+                    {statusWidget.detail && <p className="health-sub">{statusWidget.detail}</p>}
+                  </>
+                ) : (
+                  <p className="health-sub">
+                    Set <code>status_widget_url</code> in <code>desk-loader.toml</code> (for example{' '}
+                    <code>http://localhost:8000/api/status-widget</code>) to display RingConn/Garmin readiness here
+                    and in the status bar.
+                  </p>
+                )}
+              </div>
+
+              <div className="health-card">
+                <h3>Updates (GitHub Releases)</h3>
+                <p className="health-metric">
+                  v{updateInfo?.current_version ?? workspaceHealth?.version ?? '0.1.0'}
+                </p>
+                <p className="health-sub">
+                  {updateInfo
+                    ? updateInfo.update_available
+                      ? `New release v${updateInfo.latest_version} available`
+                      : `Up to date (latest v${updateInfo.latest_version})`
+                    : 'Check GitHub Releases or run scripts/update-desk-loader.ps1 on Windows.'}
+                </p>
+                <div className="health-actions">
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    onClick={handleCheckUpdates}
+                    disabled={checkingUpdate}
+                  >
+                    {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+                  </button>
+                  {updateInfo?.update_available && (
+                    <button
+                      type="button"
+                      className="app-btn"
+                      onClick={() =>
+                        invoke('open_url_in_browser', {
+                          url: updateInfo.installer_url || updateInfo.release_url,
+                        })
+                      }
+                    >
+                      Download v{updateInfo.latest_version}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
       <footer className="status-bar">
@@ -335,10 +492,20 @@ export default function App() {
                 .join('  |  ')
             : 'Single-monitor fallback'}
         </span>
-        <span>
-          {usage
-            ? `Focus: ${formatDuration(usage.deep_work_sec)} | Comms: ${formatDuration(usage.comms_sec)} | ${usage.switches} switches`
-            : statusMsg || 'WSL bridge :47890 ready'}
+        <span className="status-right">
+          {statusWidget && (
+            <span className={`widget-pill tone-${statusWidget.tone || 'neutral'}`} title={statusWidget.detail || ''}>
+              {statusWidget.label}: {statusWidget.value}
+            </span>
+          )}
+          {updateInfo?.update_available && (
+            <span className="widget-pill tone-warn">Update v{updateInfo.latest_version}</span>
+          )}
+          <span>
+            {usage
+              ? `Focus: ${formatDuration(usage.deep_work_sec)} | Comms: ${formatDuration(usage.comms_sec)} | ${usage.switches} switches`
+              : statusMsg || 'WSL bridge :47890 ready'}
+          </span>
         </span>
       </footer>
     </div>

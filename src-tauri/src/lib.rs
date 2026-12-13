@@ -1,5 +1,6 @@
 pub mod bridge;
 pub mod config;
+pub mod health;
 pub mod layout;
 pub mod pty;
 pub mod usage;
@@ -161,6 +162,37 @@ fn get_usage_summary(state: State<AppState>) -> UsageSummary {
 }
 
 #[tauri::command]
+fn get_workspace_health(state: State<AppState>) -> Result<health::WorkspaceHealth, String> {
+    let distro = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .terminal
+        .distro
+        .clone();
+    Ok(health::probe_workspace_health(&distro, state.usage.summary()))
+}
+
+#[tauri::command]
+fn fetch_status_widget(state: State<AppState>) -> Result<Option<health::StatusWidget>, String> {
+    let url = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .status_widget_url
+        .clone();
+    match url {
+        Some(u) if !u.trim().is_empty() => health::fetch_widget(&u).map(Some),
+        _ => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn check_for_updates() -> Result<health::UpdateInfo, String> {
+    health::check_github_release(env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
 fn set_workspace_mode(app: AppHandle, state: State<AppState>, mode: String) -> Result<String, String> {
     match mode.as_str() {
         "focus" => {
@@ -309,6 +341,9 @@ pub fn run() {
             apply_layout,
             launch_app,
             get_usage_summary,
+            get_workspace_health,
+            fetch_status_widget,
+            check_for_updates,
             set_workspace_mode,
             open_url_in_browser,
             open_url_in_shell,

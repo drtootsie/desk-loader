@@ -58,6 +58,8 @@ pub struct MonitorProfile {
 pub struct DeskConfig {
     pub terminal: TerminalConfig,
     pub bridge: BridgeConfig,
+    #[serde(default)]
+    pub status_widget_url: Option<String>,
     pub apps: Vec<AppEntry>,
     pub profiles: HashMap<String, MonitorProfile>,
 }
@@ -129,6 +131,7 @@ impl Default for DeskConfig {
                 port: 47890,
                 enabled: true,
             },
+            status_widget_url: None,
             apps: vec![
                 AppEntry {
                     id: "outlook".into(),

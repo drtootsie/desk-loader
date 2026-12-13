@@ -1,6 +1,10 @@
 # Desk Loader configuration (~/.config/desk-loader/config.toml or ./desk-loader.toml)
 # Adaptive layouts automatically select `single`, `dual`, or `triple` based on connected monitors.
 
+# Optional local status widget JSON endpoint (e.g. from your Local Dashboard):
+# Expected JSON: { "label": "Readiness", "value": "GREEN · RHR 48 · HRV 62", "tone": "good", "detail": "..." }
+# status_widget_url = "http://localhost:8000/api/status-widget"
+
 [terminal]
 # On Windows this runs `wsl.exe -d Ubuntu` (or your configured distro); on Linux it falls back to $SHELL.
 distro = "Ubuntu"

@@ -1,0 +1,112 @@
+# Desk Loader configuration (~/.config/desk-loader/config.toml or ./desk-loader.toml)
+# Adaptive layouts automatically select `single`, `dual`, or `triple` based on connected monitors.
+
+[terminal]
+# On Windows this runs `wsl.exe -d Ubuntu` (or your configured distro); on Linux it falls back to $SHELL.
+distro = "Ubuntu"
+command = "wsl.exe"
+args = ["-d", "Ubuntu"]
+
+[bridge]
+# Local HTTP bridge port so WSL2 Ubuntu can run:
+#   curl "http://127.0.0.1:47890/open?url=https://github.com&target=browser"
+port = 47890
+enabled = true
+
+[[apps]]
+id = "outlook"
+name = "Outlook"
+url = "https://outlook.office.com/mail/"
+hotkey = "Ctrl+1"
+auto_launch = true
+
+[[apps]]
+id = "teams"
+name = "Teams"
+url = "https://teams.microsoft.com/"
+hotkey = "Ctrl+2"
+auto_launch = true
+
+[[apps]]
+id = "slack"
+name = "Slack"
+url = "https://app.slack.com/client"
+hotkey = "Ctrl+3"
+auto_launch = true
+
+[[apps]]
+id = "ytmusic"
+name = "YouTube Music"
+url = "https://music.youtube.com/"
+hotkey = "Ctrl+4"
+auto_launch = false
+
+[[apps]]
+id = "dashboard"
+name = "Local Dashboard"
+url = "http://localhost:5173/"
+hotkey = "Ctrl+5"
+auto_launch = true
+
+# --- Adaptive Monitor Profiles ---
+# `slot` maps each window into a monitor index (0-based) and a zone:
+#   full | left | right | top | bottom | top_left | top_right | bottom_left | bottom_right
+# Portrait monitors (height > width) automatically convert left/right splits into top/bottom stacks
+# unless `respect_portrait = false`.
+
+[profiles.single]
+respect_portrait = true
+[[profiles.single.placements]]
+app = "loader"
+monitor = 0
+zone = "full"
+
+[profiles.dual]
+respect_portrait = true
+[[profiles.dual.placements]]
+app = "loader"
+monitor = 0
+zone = "left"
+[[profiles.dual.placements]]
+app = "dashboard"
+monitor = 0
+zone = "right"
+[[profiles.dual.placements]]
+app = "outlook"
+monitor = 1
+zone = "left"
+[[profiles.dual.placements]]
+app = "teams"
+monitor = 1
+zone = "right"
+[[profiles.dual.placements]]
+app = "slack"
+monitor = 1
+zone = "bottom_right"
+
+[profiles.triple]
+respect_portrait = true
+[[profiles.triple.placements]]
+app = "loader"
+monitor = 0
+zone = "left"
+[[profiles.triple.placements]]
+app = "dashboard"
+monitor = 0
+zone = "right"
+[[profiles.triple.placements]]
+app = "outlook"
+monitor = 1
+zone = "left"
+[[profiles.triple.placements]]
+app = "teams"
+monitor = 1
+zone = "right"
+[[profiles.triple.placements]]
+app = "slack"
+monitor = 2
+zone = "top"
+[[profiles.triple.placements]]
+app = "ytmusic"
+monitor = 2
+zone = "bottom"

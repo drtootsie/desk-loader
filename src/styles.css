@@ -1,0 +1,172 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background: #0d1117;
+  color: #e6edf3;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.shell-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #0d1117;
+}
+
+.top-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #161b22;
+  border-bottom: 1px solid #30363d;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3fb950;
+}
+
+.pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #21262d;
+  border: 1px solid #30363d;
+  color: #8b949e;
+}
+
+.app-bar {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.app-btn,
+.primary-btn,
+.url-bar button,
+.tab-btn,
+.tab-add {
+  cursor: pointer;
+  border: 1px solid #30363d;
+  background: #21262d;
+  color: #e6edf3;
+  border-radius: 6px;
+  font-size: 12px;
+  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.app-btn:hover,
+.url-bar button:hover,
+.tab-btn:hover,
+.tab-add:hover {
+  background: #30363d;
+}
+
+.app-btn kbd {
+  font-size: 10px;
+  color: #8b949e;
+  background: #0d1117;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.primary-btn {
+  background: #1f6feb;
+  border-color: #388bfd;
+  font-weight: 600;
+}
+
+.primary-btn:hover {
+  background: #388bfd;
+}
+
+.url-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #0d1117;
+  border-bottom: 1px solid #21262d;
+}
+
+.url-bar input {
+  flex: 1;
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  color: #e6edf3;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.url-bar input:focus {
+  outline: 1px solid #58a6ff;
+  border-color: #58a6ff;
+}
+
+.tab-strip {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px 0;
+  background: #161b22;
+  border-bottom: 1px solid #30363d;
+}
+
+.tab-btn {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: none;
+}
+
+.tab-btn.active {
+  background: #0d1117;
+  border-color: #58a6ff;
+  color: #58a6ff;
+}
+
+.terminal-stage {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+  background: #0d1117;
+}
+
+.terminal-host {
+  width: 100%;
+  height: 100%;
+}
+
+.status-bar {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 12px;
+  font-size: 11px;
+  color: #8b949e;
+  background: #161b22;
+  border-top: 1px solid #30363d;
+}

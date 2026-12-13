@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# WSL2 helper: put in ~/.local/bin/desk-loader-open and `export BROWSER=desk-loader-open`
+# Usage:
+#   desk-loader-open https://github.com           # opens in host browser
+#   desk-loader-open --shell http://localhost:5173 # opens in Desk Loader WebView2 window
+
+set -euo pipefail
+TARGET="browser"
+if [[ "${1:-}" == "--shell" ]]; then
+  TARGET="shell"
+  shift
+fi
+
+URL="${1:-}"
+if [[ -z "$URL" ]]; then
+  echo "Usage: desk-loader-open [--shell] <url>" >&2
+  exit 1
+fi
+
+PORT="${DESK_LOADER_PORT:-47890}"
+ENCODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$URL")
+
+if curl -sf "http://127.0.0.1:${PORT}/open?url=${ENCODED}&target=${TARGET}" >/dev/null 2>&1; then
+  exit 0
+fi
+
+# Fallback if Desk Loader isn't running
+if command -v wslview >/dev/null 2>&1; then
+  exec wslview "$URL"
+elif command -v explorer.exe >/dev/null 2>&1; then
+  exec explorer.exe "$URL"
+else
+  exec xdg-open "$URL"
+fi

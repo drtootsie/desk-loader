@@ -1,0 +1,191 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminalConfig {
+    pub distro: String,
+    pub command: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BridgeConfig {
+    pub port: u16,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppEntry {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub hotkey: Option<String>,
+    #[serde(default)]
+    pub auto_launch: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Zone {
+    Full,
+    Left,
+    Right,
+    Top,
+    Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Placement {
+    pub app: String,
+    pub monitor: usize,
+    pub zone: Zone,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorProfile {
+    #[serde(default = "default_true")]
+    pub respect_portrait: bool,
+    pub placements: Vec<Placement>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeskConfig {
+    pub terminal: TerminalConfig,
+    pub bridge: BridgeConfig,
+    pub apps: Vec<AppEntry>,
+    pub profiles: HashMap<String, MonitorProfile>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for DeskConfig {
+    fn default() -> Self {
+        let mut profiles = HashMap::new();
+
+        profiles.insert(
+            "single".into(),
+            MonitorProfile {
+                respect_portrait: true,
+                placements: vec![Placement {
+                    app: "loader".into(),
+                    monitor: 0,
+                    zone: Zone::Full,
+                }],
+            },
+        );
+
+        profiles.insert(
+            "dual".into(),
+            MonitorProfile {
+                respect_portrait: true,
+                placements: vec![
+                    Placement { app: "loader".into(), monitor: 0, zone: Zone::Left },
+                    Placement { app: "dashboard".into(), monitor: 0, zone: Zone::Right },
+                    Placement { app: "outlook".into(), monitor: 1, zone: Zone::Left },
+                    Placement { app: "teams".into(), monitor: 1, zone: Zone::Right },
+                    Placement { app: "slack".into(), monitor: 1, zone: Zone::BottomRight },
+                ],
+            },
+        );
+
+        profiles.insert(
+            "triple".into(),
+            MonitorProfile {
+                respect_portrait: true,
+                placements: vec![
+                    Placement { app: "loader".into(), monitor: 0, zone: Zone::Left },
+                    Placement { app: "dashboard".into(), monitor: 0, zone: Zone::Right },
+                    Placement { app: "outlook".into(), monitor: 1, zone: Zone::Left },
+                    Placement { app: "teams".into(), monitor: 1, zone: Zone::Right },
+                    Placement { app: "slack".into(), monitor: 2, zone: Zone::Top },
+                    Placement { app: "ytmusic".into(), monitor: 2, zone: Zone::Bottom },
+                ],
+            },
+        );
+
+        Self {
+            terminal: TerminalConfig {
+                distro: "Ubuntu".into(),
+                command: if cfg!(target_os = "windows") {
+                    "wsl.exe".into()
+                } else {
+                    std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
+                },
+                args: if cfg!(target_os = "windows") {
+                    vec!["-d".into(), "Ubuntu".into()]
+                } else {
+                    vec![]
+                },
+            },
+            bridge: BridgeConfig {
+                port: 47890,
+                enabled: true,
+            },
+            apps: vec![
+                AppEntry {
+                    id: "outlook".into(),
+                    name: "Outlook".into(),
+                    url: "https://outlook.office.com/mail/".into(),
+                    hotkey: Some("Ctrl+1".into()),
+                    auto_launch: true,
+                },
+                AppEntry {
+                    id: "teams".into(),
+                    name: "Teams".into(),
+                    url: "https://teams.microsoft.com/".into(),
+                    hotkey: Some("Ctrl+2".into()),
+                    auto_launch: true,
+                },
+                AppEntry {
+                    id: "slack".into(),
+                    name: "Slack".into(),
+                    url: "https://app.slack.com/client".into(),
+                    hotkey: Some("Ctrl+3".into()),
+                    auto_launch: true,
+                },
+                AppEntry {
+                    id: "ytmusic".into(),
+                    name: "YouTube Music".into(),
+                    url: "https://music.youtube.com/".into(),
+                    hotkey: Some("Ctrl+4".into()),
+                    auto_launch: false,
+                },
+                AppEntry {
+                    id: "dashboard".into(),
+                    name: "Local Dashboard".into(),
+                    url: "http://localhost:5173/".into(),
+                    hotkey: Some("Ctrl+5".into()),
+                    auto_launch: true,
+                },
+            ],
+            profiles,
+        }
+    }
+}
+
+pub fn config_path() -> Option<PathBuf> {
+    let local = PathBuf::from("desk-loader.toml");
+    if local.exists() {
+        return Some(local);
+    }
+    dirs::config_dir().map(|d| d.join("desk-loader").join("config.toml"))
+}
+
+pub fn load_config() -> DeskConfig {
+    if let Some(path) = config_path() {
+        if let Ok(raw) = fs::read_to_string(&path) {
+            if let Ok(cfg) = toml::from_str::<DeskConfig>(&raw) {
+                return cfg;
+            }
+        }
+    }
+    DeskConfig::default()
+}

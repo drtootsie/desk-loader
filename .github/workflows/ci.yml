@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
 
@@ -27,6 +28,8 @@ jobs:
   build-windows:
     runs-on: windows-latest
     needs: test-rust-and-frontend
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,3 +43,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           includeDebug: false
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: "Desk Loader ${{ github.ref_name }}"
+          releaseBody: "Windows installer (.msi / -setup.exe) for Desk Loader."
+          releaseDraft: false
+          prerelease: false

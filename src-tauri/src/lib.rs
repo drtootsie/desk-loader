@@ -26,8 +26,18 @@ pub struct AppState {
     pub usage: UsageTracker,
 }
 
-fn sso_data_dir() -> Option<PathBuf> {
-    dirs::data_local_dir().map(|d| d.join("desk-loader").join("webview-sso"))
+fn sso_data_dir(profile: Option<&str>) -> Option<PathBuf> {
+    let base = dirs::data_local_dir()?.join("desk-loader");
+    let clean: String = profile
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if clean.is_empty() || clean == "default" {
+        Some(base.join("webview-sso"))
+    } else {
+        Some(base.join("webview2-profiles").join(clean))
+    }
 }
 
 pub fn collect_monitors(app: &AppHandle) -> Vec<MonitorRect> {
@@ -62,6 +72,17 @@ pub fn open_url_window(
     raw_url: &str,
     bounds: Option<&WindowBounds>,
 ) -> Result<(), String> {
+    open_url_window_with_profile(app, label, title, raw_url, bounds, None)
+}
+
+pub fn open_url_window_with_profile(
+    app: &AppHandle,
+    label: &str,
+    title: &str,
+    raw_url: &str,
+    bounds: Option<&WindowBounds>,
+    profile: Option<&str>,
+) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window(label) {
         if let Some(b) = bounds {
             let _ = existing.set_position(Position::Logical(LogicalPosition::new(b.x as f64, b.y as f64)));
@@ -80,7 +101,7 @@ pub fn open_url_window(
         .title(title)
         .resizable(true);
 
-    if let Some(dir) = sso_data_dir() {
+    if let Some(dir) = sso_data_dir(profile) {
         let _ = std::fs::create_dir_all(&dir);
         builder = builder.data_directory(dir);
     }
@@ -133,7 +154,14 @@ fn apply_layout(app: AppHandle, state: State<AppState>, launch_missing: bool) ->
 
         if let Some(app_cfg) = cfg.apps.iter().find(|a| a.id == b.app) {
             if launch_missing || app.get_webview_window(&app_cfg.id).is_some() {
-                open_url_window(&app, &app_cfg.id, &app_cfg.name, &app_cfg.url, Some(b))?;
+                open_url_window_with_profile(
+                    &app,
+                    &app_cfg.id,
+                    &app_cfg.name,
+                    &app_cfg.url,
+                    Some(b),
+                    app_cfg.profile.as_deref(),
+                )?;
             }
         }
     }
@@ -153,7 +181,14 @@ fn launch_app(app: AppHandle, state: State<AppState>, app_id: String) -> Result<
     let monitors = collect_monitors(&app);
     let (_, placements) = resolve_layout(&monitors, &cfg);
     let bounds = placements.into_iter().find(|b| b.app == app_id);
-    open_url_window(&app, &app_cfg.id, &app_cfg.name, &app_cfg.url, bounds.as_ref())
+    open_url_window_with_profile(
+        &app,
+        &app_cfg.id,
+        &app_cfg.name,
+        &app_cfg.url,
+        bounds.as_ref(),
+        app_cfg.profile.as_deref(),
+    )
 }
 
 #[tauri::command]
@@ -163,14 +198,50 @@ fn get_usage_summary(state: State<AppState>) -> UsageSummary {
 
 #[tauri::command]
 fn get_workspace_health(state: State<AppState>) -> Result<health::WorkspaceHealth, String> {
-    let distro = state
-        .config
-        .lock()
-        .map_err(|e| e.to_string())?
-        .terminal
-        .distro
-        .clone();
-    Ok(health::probe_workspace_health(&distro, state.usage.summary()))
+    let cfg = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(health::probe_workspace_health(
+        &cfg.terminal.distro,
+        &cfg.ports,
+        state.usage.summary(),
+    ))
+}
+
+#[tauri::command]
+fn launch_kiro_repo(state: State<AppState>, repo_id_or_path: String) -> Result<(), String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    let target = cfg
+        .repos
+        .iter()
+        .find(|r| r.id == repo_id_or_path)
+        .map(|r| r.path.clone())
+        .unwrap_or(repo_id_or_path);
+
+    if cfg!(target_os = "windows") {
+        if target.starts_with('/') || target.starts_with('~') {
+            std::process::Command::new("wsl.exe")
+                .args([
+                    "-d",
+                    &cfg.terminal.distro,
+                    "--",
+                    "bash",
+                    "-lc",
+                    &format!("kiro \"{}\"", target.replace('"', "\\\"")),
+                ])
+                .spawn()
+                .map_err(|e| format!("failed to launch kiro in WSL: {e}"))?;
+        } else {
+            std::process::Command::new("cmd.exe")
+                .args(["/C", "start", "", "kiro", &target])
+                .spawn()
+                .map_err(|e| format!("failed to launch kiro: {e}"))?;
+        }
+    } else {
+        std::process::Command::new("kiro")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("failed to launch kiro: {e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -342,6 +413,7 @@ pub fn run() {
             launch_app,
             get_usage_summary,
             get_workspace_health,
+            launch_kiro_repo,
             fetch_status_widget,
             check_for_updates,
             set_workspace_mode,

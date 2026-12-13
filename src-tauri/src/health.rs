@@ -1,5 +1,6 @@
 use crate::usage::UsageSummary;
 use serde::{Deserialize, Serialize};
+use std::net::{SocketAddr, TcpStream};
 use std::process::Command;
 use std::time::Duration;
 
@@ -18,12 +19,19 @@ fn default_tone() -> String {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct PortStatus {
+    pub port: u16,
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct WorkspaceHealth {
     pub version: String,
     pub usage: UsageSummary,
     pub wsl_distro: String,
     pub wsl_running: bool,
     pub wsl_uptime: String,
+    pub ports: Vec<PortStatus>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,7 +68,18 @@ pub fn fetch_widget(url: &str) -> Result<StatusWidget, String> {
         .map_err(|e| format!("invalid status widget JSON: {e}"))
 }
 
-pub fn probe_workspace_health(distro: &str, usage: UsageSummary) -> WorkspaceHealth {
+pub fn probe_ports(ports: &[u16]) -> Vec<PortStatus> {
+    ports
+        .iter()
+        .map(|&port| {
+            let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+            let open = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok();
+            PortStatus { port, open }
+        })
+        .collect()
+}
+
+pub fn probe_workspace_health(distro: &str, ports: &[u16], usage: UsageSummary) -> WorkspaceHealth {
     let (wsl_running, wsl_uptime) = if cfg!(target_os = "windows") {
         match Command::new("wsl.exe")
             .args(["-d", distro, "--", "uptime", "-p"])
@@ -88,6 +107,7 @@ pub fn probe_workspace_health(distro: &str, usage: UsageSummary) -> WorkspaceHea
         wsl_distro: distro.to_string(),
         wsl_running,
         wsl_uptime,
+        ports: probe_ports(ports),
     }
 }
 
@@ -133,7 +153,8 @@ pub fn check_github_release(current_version: &str) -> Result<UpdateInfo, String>
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer_version;
+    use super::{is_newer_version, probe_ports};
+    use std::net::TcpListener;
 
     #[test]
     fn compares_semver_tags() {
@@ -141,5 +162,19 @@ mod tests {
         assert!(is_newer_version("0.1.0", "0.1.1"));
         assert!(!is_newer_version("0.1.0", "v0.1.0"));
         assert!(!is_newer_version("0.2.0", "v0.1.9"));
+    }
+
+    #[test]
+    fn probes_local_ports() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let open_port = listener.local_addr().unwrap().port();
+        let closed_listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let closed_port = closed_listener.local_addr().unwrap().port();
+        drop(closed_listener);
+
+        let results = probe_ports(&[open_port, closed_port]);
+        assert_eq!(results.len(), 2);
+        assert!(results[0].open);
+        assert!(!results[1].open);
     }
 }

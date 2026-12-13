@@ -24,6 +24,17 @@ pub struct AppEntry {
     pub hotkey: Option<String>,
     #[serde(default)]
     pub auto_launch: bool,
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RepoEntry {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,6 +71,10 @@ pub struct DeskConfig {
     pub bridge: BridgeConfig,
     #[serde(default)]
     pub status_widget_url: Option<String>,
+    #[serde(default)]
+    pub ports: Vec<u16>,
+    #[serde(default)]
+    pub repos: Vec<RepoEntry>,
     pub apps: Vec<AppEntry>,
     pub profiles: HashMap<String, MonitorProfile>,
 }
@@ -132,6 +147,8 @@ impl Default for DeskConfig {
                 enabled: true,
             },
             status_widget_url: None,
+            ports: vec![],
+            repos: vec![],
             apps: vec![
                 AppEntry {
                     id: "outlook".into(),
@@ -139,6 +156,7 @@ impl Default for DeskConfig {
                     url: "https://outlook.office.com/mail/".into(),
                     hotkey: Some("Ctrl+1".into()),
                     auto_launch: true,
+                    profile: None,
                 },
                 AppEntry {
                     id: "teams".into(),
@@ -146,6 +164,7 @@ impl Default for DeskConfig {
                     url: "https://teams.microsoft.com/".into(),
                     hotkey: Some("Ctrl+2".into()),
                     auto_launch: true,
+                    profile: None,
                 },
                 AppEntry {
                     id: "slack".into(),
@@ -153,6 +172,7 @@ impl Default for DeskConfig {
                     url: "https://app.slack.com/client".into(),
                     hotkey: Some("Ctrl+3".into()),
                     auto_launch: true,
+                    profile: None,
                 },
                 AppEntry {
                     id: "ytmusic".into(),
@@ -160,6 +180,7 @@ impl Default for DeskConfig {
                     url: "https://music.youtube.com/".into(),
                     hotkey: Some("Ctrl+4".into()),
                     auto_launch: false,
+                    profile: None,
                 },
                 AppEntry {
                     id: "dashboard".into(),
@@ -167,6 +188,7 @@ impl Default for DeskConfig {
                     url: "http://localhost:5173/".into(),
                     hotkey: Some("Ctrl+5".into()),
                     auto_launch: true,
+                    profile: None,
                 },
             ],
             profiles,

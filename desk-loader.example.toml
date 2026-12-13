@@ -5,6 +5,9 @@
 # Expected JSON: { "label": "Readiness", "value": "GREEN · RHR 48 · HRV 62", "tone": "good", "detail": "..." }
 # status_widget_url = "http://localhost:8000/api/status-widget"
 
+# Optional localhost TCP ports to probe in the Health & Updates tab (e.g. local API, Vite, SSH tunnel):
+# ports = [8000, 5173]
+
 [terminal]
 # On Windows this runs `wsl.exe -d Ubuntu` (or your configured distro); on Linux it falls back to $SHELL.
 distro = "Ubuntu"
@@ -51,6 +54,20 @@ name = "Local Dashboard"
 url = "http://localhost:5173/"
 hotkey = "Ctrl+5"
 auto_launch = true
+
+# Optional: isolate WebView2 cookies/SSO per tenant with `profile`:
+# [[apps]]
+# id = "iam-prod"
+# name = "IAM Prod Console"
+# url = "https://portal.azure.com/"
+# profile = "iam-prod"
+
+# Optional: Kiro / AI-DLC repo shortcuts for the Ctrl+K Command Palette:
+# [[repos]]
+# id = "integration-core"
+# name = "Integration Platform"
+# path = "~/git/integration-core"
+# group = "Integration"
 
 # --- Adaptive Monitor Profiles ---
 # `slot` maps each window into a monitor index (0-based) and a zone:

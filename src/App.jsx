@@ -130,7 +130,10 @@ export default function App() {
   const [statusWidget, setStatusWidget] = useState(null);
   const [updateInfo, setUpdateInfo] = useState(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
   const urlInputRef = useRef(null);
+  const paletteInputRef = useRef(null);
   const nextTabId = useRef(2);
 
   const refreshHealth = async () => {
@@ -171,7 +174,15 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.ctrlKey && e.key.toLowerCase() === 'k') {
+      if (e.key === 'Escape' && paletteOpen) {
+        e.preventDefault();
+        setPaletteOpen(false);
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteQuery('');
+        setPaletteOpen((prev) => !prev);
+        setTimeout(() => paletteInputRef.current?.focus(), 0);
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'l' && !e.shiftKey) {
         e.preventDefault();
         urlInputRef.current?.focus();
         urlInputRef.current?.select();
@@ -194,7 +205,17 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [config]);
+  }, [config, paletteOpen]);
+
+  const handleLaunchKiro = async (repoIdOrPath, label) => {
+    try {
+      await invoke('launch_kiro_repo', { repoIdOrPath });
+      setStatusMsg(`Launched Kiro: ${label || repoIdOrPath}`);
+      setPaletteOpen(false);
+    } catch (err) {
+      setStatusMsg(`Kiro launch failed: ${err}`);
+    }
+  };
 
   const addTab = () => {
     const id = nextTabId.current++;
@@ -293,6 +314,26 @@ export default function App() {
           <button
             type="button"
             className="app-btn"
+            onClick={() => {
+              setPaletteQuery('');
+              setPaletteOpen(true);
+              setTimeout(() => paletteInputRef.current?.focus(), 0);
+            }}
+            title="Command Palette & Kiro Repo Launcher (Ctrl+K)"
+          >
+            Palette <kbd>^K</kbd>
+          </button>
+          <button
+            type="button"
+            className="app-btn"
+            onClick={() => handleApplyLayout(false)}
+            title="Re-detect monitors and re-snap open windows after dock/undock"
+          >
+            Re-Snap
+          </button>
+          <button
+            type="button"
+            className="app-btn"
             onClick={() => handleWorkspaceMode('focus')}
             title="Minimize comms & focus Ubuntu + Dashboard"
           >
@@ -326,7 +367,7 @@ export default function App() {
           onKeyDown={(e) => {
             if (e.key === 'Enter') handleOpenUrl(e.shiftKey ? 'shell' : 'browser');
           }}
-          placeholder="Ctrl+K — Jump to URL, localhost port, or web search (Enter = Host Browser, Shift+Enter = Shell)"
+          placeholder="Ctrl+L — Jump to URL, localhost port, or web search (Enter = Host Browser, Shift+Enter = Shell)"
           aria-label="Quick URL or web search"
         />
         <button type="button" onClick={() => handleOpenUrl('browser')}>
@@ -415,6 +456,15 @@ export default function App() {
                 <p className="health-sub">
                   Desk Loader v{workspaceHealth?.version ?? '0.1.0'} • Profile: {activeProfile}
                 </p>
+                {workspaceHealth?.ports?.length > 0 && (
+                  <div className="port-pills">
+                    {workspaceHealth.ports.map((p) => (
+                      <span key={p.port} className={`widget-pill ${p.open ? 'tone-good' : 'tone-bad'}`}>
+                        :{p.port} {p.open ? 'UP' : 'DOWN'}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="health-actions">
                   <button type="button" className="app-btn" onClick={refreshHealth}>
                     Refresh
@@ -483,6 +533,91 @@ export default function App() {
           </section>
         )}
       </main>
+
+      {paletteOpen && (
+        <div
+          className="palette-backdrop"
+          onClick={() => setPaletteOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Command Palette"
+        >
+          <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
+            <input
+              ref={paletteInputRef}
+              type="text"
+              className="palette-input"
+              value={paletteQuery}
+              onChange={(e) => setPaletteQuery(e.target.value)}
+              placeholder="Search Kiro repos, WebView apps, or workspace actions..."
+            />
+            <div className="palette-list">
+              {(config?.repos ?? [])
+                .filter((r) =>
+                  `${r.name} ${r.path} ${r.group || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())
+                )
+                .map((r) => (
+                  <button
+                    key={`repo-${r.id}`}
+                    type="button"
+                    className="palette-item"
+                    onClick={() => handleLaunchKiro(r.id, r.name)}
+                  >
+                    <span>
+                      <strong>Kiro: {r.name}</strong>
+                      <small>{r.path}</small>
+                    </span>
+                    {r.group && <span className="pill">{r.group}</span>}
+                  </button>
+                ))}
+              {(config?.apps ?? [])
+                .filter((a) =>
+                  `${a.name} ${a.url} ${a.profile || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())
+                )
+                .map((a) => (
+                  <button
+                    key={`app-${a.id}`}
+                    type="button"
+                    className="palette-item"
+                    onClick={() => {
+                      handleLaunchApp(a.id);
+                      setPaletteOpen(false);
+                    }}
+                  >
+                    <span>
+                      <strong>App: {a.name}</strong>
+                      <small>{a.url}</small>
+                    </span>
+                    {a.profile && <span className="pill">profile: {a.profile}</span>}
+                  </button>
+                ))}
+              {[
+                { label: 'Re-Snap Open Windows to Monitors', run: () => handleApplyLayout(false) },
+                { label: 'Tile & Launch All Workspace Apps', run: () => handleApplyLayout(true) },
+                { label: 'Focus Mode (Ubuntu + Dashboard)', run: () => handleWorkspaceMode('focus') },
+                { label: 'Share-Safe Mode (Hide Slack/Outlook/Music)', run: () => handleWorkspaceMode('screenshare') },
+                { label: 'Triage Mode (Show All)', run: () => handleWorkspaceMode('triage') },
+                { label: 'Open Health & Updates', run: () => { setHealthView(true); refreshHealth(); } },
+              ]
+                .filter((act) => act.label.toLowerCase().includes(paletteQuery.toLowerCase()))
+                .map((act) => (
+                  <button
+                    key={act.label}
+                    type="button"
+                    className="palette-item"
+                    onClick={() => {
+                      act.run();
+                      setPaletteOpen(false);
+                    }}
+                  >
+                    <span><strong>{act.label}</strong></span>
+                    <kbd>Action</kbd>
+                  </button>
+                ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       <footer className="status-bar">
         <span>

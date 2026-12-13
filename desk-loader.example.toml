@@ -23,6 +23,15 @@ args = ["-d", "Ubuntu"]
 port = 47890
 enabled = true
 
+[crash_reporting]
+# Set auto_submit = true and provide a local PAT (via github_token_env or github_token)
+# in your local config.toml to auto-submit scrubbed crash reports to GitHub Issues.
+# Never commit a real PAT into a public repository!
+auto_submit = false
+github_repo = "drtootsie/desk-loader"
+github_token_env = "DESK_LOADER_GITHUB_TOKEN"
+# github_token = "github_pat_..."
+
 [[apps]]
 id = "outlook"
 name = "Outlook"

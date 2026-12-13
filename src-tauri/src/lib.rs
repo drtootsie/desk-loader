@@ -353,9 +353,104 @@ fn pty_close(state: State<AppState>, id: u32) -> Result<(), String> {
     state.pty.close(id)
 }
 
+fn resolve_crash_token(crash: &config::CrashConfig) -> Option<String> {
+    if let Some(tok) = crash.github_token.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return Some(tok.to_string());
+    }
+    if let Some(env_name) = crash.github_token_env.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(tok) = std::env::var(env_name) {
+            if !tok.trim().is_empty() {
+                return Some(tok.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+fn get_last_crash() -> Option<String> {
+    health::read_last_crash()
+}
+
+#[tauri::command]
+fn clear_last_crash() {
+    health::clear_last_crash_file();
+}
+
+#[tauri::command]
+fn submit_crash_or_issue(
+    state: State<AppState>,
+    title: String,
+    body: String,
+    record_local: Option<bool>,
+) -> Result<Option<String>, String> {
+    let crash = state
+        .config
+        .lock()
+        .map_err(|e| e.to_string())?
+        .crash_reporting
+        .clone();
+    let clean_title = health::sanitize_crash_text(&title);
+    let clean_body = health::sanitize_crash_text(&body);
+
+    if record_local.unwrap_or(false) {
+        health::write_last_crash(&format!("# {clean_title}\n\n{clean_body}"));
+    }
+
+    if let Some(token) = resolve_crash_token(&crash) {
+        let url = health::submit_github_issue(&crash.github_repo, &token, &clean_title, &clean_body)?;
+        health::clear_last_crash_file();
+        return Ok(Some(url));
+    }
+
+    Ok(None)
+}
+
+fn install_panic_hook(crash: config::CrashConfig) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_else(|| "unknown".into());
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "non-string panic".into()
+        };
+
+        let raw = format!(
+            "Desk Loader v{} panicked at `{loc}`: {payload}",
+            env!("CARGO_PKG_VERSION")
+        );
+        let clean = health::sanitize_crash_text(&raw);
+        let body = format!(
+            "### Crash Summary (Sanitized)\n- **Desk Loader:** v{}\n- **OS:** {}\n- **Detail:** `{clean}`\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        );
+        health::write_last_crash(&body);
+
+        if crash.auto_submit {
+            if let Some(token) = resolve_crash_token(&crash) {
+                let _ = health::submit_github_issue(
+                    &crash.github_repo,
+                    &token,
+                    &format!("[Crash] Desk Loader v{}", env!("CARGO_PKG_VERSION")),
+                    &body,
+                );
+            }
+        }
+        prev(info);
+    }));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let cfg = load_config();
+    install_panic_hook(cfg.crash_reporting.clone());
     let bridge_enabled = cfg.bridge.enabled;
     let bridge_port = cfg.bridge.port;
     let hotkey_cfg = cfg.hotkey.clone();
@@ -444,6 +539,9 @@ pub fn run() {
             set_workspace_mode,
             open_url_in_browser,
             open_url_in_shell,
+            get_last_crash,
+            clear_last_crash,
+            submit_crash_or_issue,
             pty_spawn,
             pty_write,
             pty_resize,

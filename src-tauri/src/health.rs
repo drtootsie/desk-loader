@@ -314,9 +314,88 @@ pub fn check_github_release(current_version: &str) -> Result<UpdateInfo, String>
     })
 }
 
+pub fn sanitize_crash_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for token in raw.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if token.starts_with("http://") || token.starts_with("https://") {
+            out.push_str("<redacted-url>");
+        } else if token.contains("ghp_") || token.contains("github_pat_") {
+            out.push_str("<redacted-token>");
+        } else if let Some(idx) = token.find(r"C:\Users\").or_else(|| token.find(r"c:\Users\")) {
+            let prefix = &token[..idx];
+            let after = &token[idx + 9..];
+            let rest = after.find('\\').map(|i| &after[i..]).unwrap_or("");
+            out.push_str(prefix);
+            out.push_str(r"C:\Users\<user>");
+            out.push_str(rest);
+        } else if let Some(idx) = token.find("/home/") {
+            let prefix = &token[..idx];
+            let after = &token[idx + 6..];
+            let rest = after.find('/').map(|i| &after[i..]).unwrap_or("");
+            out.push_str(prefix);
+            out.push_str("/home/<user>");
+            out.push_str(rest);
+        } else {
+            out.push_str(token);
+        }
+    }
+    out
+}
+
+pub fn last_crash_path() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join("desk-loader").join("last-crash.md"))
+}
+
+pub fn write_last_crash(report: &str) {
+    if let Some(path) = last_crash_path() {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(path, report);
+    }
+}
+
+pub fn read_last_crash() -> Option<String> {
+    let path = last_crash_path()?;
+    fs::read_to_string(path).ok().filter(|s| !s.trim().is_empty())
+}
+
+pub fn clear_last_crash_file() {
+    if let Some(path) = last_crash_path() {
+        let _ = fs::remove_file(path);
+    }
+}
+
+pub fn submit_github_issue(repo: &str, token: &str, title: &str, body: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct CreatedIssue {
+        html_url: String,
+    }
+
+    let url = format!("https://api.github.com/repos/{repo}/issues");
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(6))
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Accept", "application/vnd.github+json")
+        .set("User-Agent", "desk-loader")
+        .send_json(ureq::json!({
+            "title": title,
+            "body": body,
+        }))
+        .map_err(|e| format!("GitHub issue submit failed: {e}"))?;
+
+    let created: CreatedIssue = resp
+        .into_json()
+        .map_err(|e| format!("invalid GitHub issue response: {e}"))?;
+    Ok(created.html_url)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{inspect_repos, is_newer_version, probe_ports, wsl_unc_path};
+    use super::{inspect_repos, is_newer_version, probe_ports, sanitize_crash_text, wsl_unc_path};
     use crate::config::RepoEntry;
     use std::fs;
     use std::net::TcpListener;
@@ -384,5 +463,19 @@ mod tests {
             unc.to_string_lossy(),
             r"\\wsl.localhost\Ubuntu\home\alice\git\desk-loader"
         );
+    }
+
+    #[test]
+    fn scrubs_pii_and_tokens_from_crash_text() {
+        let raw = r"panic at C:\Users\alice\corp\app.rs /home/bob/secret https://internal.corp/api github_pat_12345";
+        let clean = sanitize_crash_text(raw);
+        assert!(!clean.contains("alice"));
+        assert!(!clean.contains("bob"));
+        assert!(!clean.contains("internal.corp"));
+        assert!(!clean.contains("github_pat_12345"));
+        assert!(clean.contains(r"C:\Users\<user>\corp\app.rs"));
+        assert!(clean.contains("/home/<user>/secret"));
+        assert!(clean.contains("<redacted-url>"));
+        assert!(clean.contains("<redacted-token>"));
     }
 }

@@ -134,6 +134,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [lastCrash, setLastCrash] = useState(null);
   const urlInputRef = useRef(null);
   const paletteInputRef = useRef(null);
   const nextTabId = useRef(2);
@@ -158,14 +159,16 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [cfg, mons, preview] = await Promise.all([
+        const [cfg, mons, preview, crash] = await Promise.all([
           invoke('get_config'),
           invoke('get_monitors'),
           invoke('preview_layout'),
+          invoke('get_last_crash').catch(() => null),
         ]);
         setConfig(cfg);
         setMonitors(mons);
         setActiveProfile(preview[0]);
+        if (crash) setLastCrash(crash);
         refreshHealth();
       } catch (err) {
         setStatusMsg(`Preview mode (${err})`);
@@ -185,9 +188,32 @@ export default function App() {
       })
       .catch(() => {});
 
+    const onUnhandledError = (ev) => {
+      const msg = ev?.message || ev?.reason?.message || String(ev?.reason || 'Unknown UI error');
+      const body = `${buildSanitizedIssueBody()}\n\n### Runtime Error\n\`\`\`\n${msg}\n\`\`\``;
+      invoke('submit_crash_or_issue', {
+        title: `[Crash] UI Error (${updateInfo?.current_version ?? '0.1.0'})`,
+        body,
+        recordLocal: true,
+      })
+        .then((issueUrl) => {
+          if (issueUrl) {
+            setStatusMsg(`Auto-submitted crash issue: ${issueUrl}`);
+          } else {
+            setLastCrash(body);
+          }
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('error', onUnhandledError);
+    window.addEventListener('unhandledrejection', onUnhandledError);
+
     return () => {
       clearInterval(timer);
       unlistenPalette();
+      window.removeEventListener('error', onUnhandledError);
+      window.removeEventListener('unhandledrejection', onUnhandledError);
     };
   }, []);
 
@@ -275,7 +301,23 @@ export default function App() {
       // clipboard may be restricted in preview
     }
     if (openBrowser) {
-      const url = `https://github.com/drtootsie/desk-loader/issues/new?title=${encodeURIComponent(
+      try {
+        const issueUrl = await invoke('submit_crash_or_issue', {
+          title: '[Feedback] Desk Loader Issue',
+          body,
+          recordLocal: false,
+        });
+        if (issueUrl) {
+          setStatusMsg(`Published GitHub Issue: ${issueUrl}`);
+          await invoke('open_url_in_browser', { url: issueUrl });
+          return;
+        }
+      } catch (err) {
+        setStatusMsg(`PAT submit failed (${err}); opening browser draft...`);
+      }
+
+      const repo = config?.crash_reporting?.github_repo || 'drtootsie/desk-loader';
+      const url = `https://github.com/${repo}/issues/new?title=${encodeURIComponent(
         '[Feedback] '
       )}&body=${encodeURIComponent(body)}`;
       await invoke('open_url_in_browser', { url }).catch((err) =>
@@ -467,6 +509,54 @@ export default function App() {
           Health & Updates
         </button>
       </div>
+
+      {lastCrash && (
+        <div className="url-bar" style={{ background: '#3a1d24', borderBottomColor: '#f85149' }}>
+          <span style={{ flex: 1, fontSize: 12 }}>
+            Previous crash report captured (sanitized). Submit to GitHub Issues?
+          </span>
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={async () => {
+              const repo = config?.crash_reporting?.github_repo || 'drtootsie/desk-loader';
+              try {
+                const issueUrl = await invoke('submit_crash_or_issue', {
+                  title: '[Crash] Desk Loader Crash Report',
+                  body: lastCrash,
+                  recordLocal: false,
+                });
+                if (issueUrl) {
+                  setStatusMsg(`Published crash issue: ${issueUrl}`);
+                  setLastCrash(null);
+                  return;
+                }
+              } catch {
+                // fall back to browser
+              }
+              await invoke('open_url_in_browser', {
+                url: `https://github.com/${repo}/issues/new?title=${encodeURIComponent(
+                  '[Crash] Desk Loader Crash Report'
+                )}&body=${encodeURIComponent(lastCrash)}`,
+              });
+              await invoke('clear_last_crash').catch(() => {});
+              setLastCrash(null);
+            }}
+          >
+            Submit Crash Issue
+          </button>
+          <button
+            type="button"
+            className="app-btn"
+            onClick={async () => {
+              await invoke('clear_last_crash').catch(() => {});
+              setLastCrash(null);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <main className="terminal-stage">
         {tabs.map((t) => (

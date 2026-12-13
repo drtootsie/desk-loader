@@ -66,9 +66,38 @@ pub struct MonitorProfile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrashConfig {
+    #[serde(default)]
+    pub auto_submit: bool,
+    #[serde(default = "default_github_repo")]
+    pub github_repo: String,
+    #[serde(default)]
+    pub github_token: Option<String>,
+    #[serde(default)]
+    pub github_token_env: Option<String>,
+}
+
+fn default_github_repo() -> String {
+    "drtootsie/desk-loader".into()
+}
+
+impl Default for CrashConfig {
+    fn default() -> Self {
+        Self {
+            auto_submit: false,
+            github_repo: default_github_repo(),
+            github_token: None,
+            github_token_env: Some("DESK_LOADER_GITHUB_TOKEN".into()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeskConfig {
     pub terminal: TerminalConfig,
     pub bridge: BridgeConfig,
+    #[serde(default)]
+    pub crash_reporting: CrashConfig,
     #[serde(default = "default_hotkey")]
     pub hotkey: Option<String>,
     #[serde(default)]
@@ -152,6 +181,7 @@ impl Default for DeskConfig {
                 port: 47890,
                 enabled: true,
             },
+            crash_reporting: CrashConfig::default(),
             hotkey: default_hotkey(),
             status_widget_url: None,
             ports: vec![],

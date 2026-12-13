@@ -133,6 +133,7 @@ export default function App() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const urlInputRef = useRef(null);
   const paletteInputRef = useRef(null);
   const nextTabId = useRef(2);
@@ -175,6 +176,7 @@ export default function App() {
     let unlistenPalette = () => {};
     listen('desk://open-palette', () => {
       setPaletteQuery('');
+      setPaletteIndex(0);
       setPaletteOpen(true);
       setTimeout(() => paletteInputRef.current?.focus(), 0);
     })
@@ -197,6 +199,7 @@ export default function App() {
       } else if (e.ctrlKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteQuery('');
+        setPaletteIndex(0);
         setPaletteOpen((prev) => !prev);
         setTimeout(() => paletteInputRef.current?.focus(), 0);
       } else if (e.ctrlKey && e.key.toLowerCase() === 'l' && !e.shiftKey) {
@@ -588,100 +591,115 @@ export default function App() {
         )}
       </main>
 
-      {paletteOpen && (
-        <div
-          className="palette-backdrop"
-          onClick={() => setPaletteOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Command Palette"
-        >
-          <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
-            <input
-              ref={paletteInputRef}
-              type="text"
-              className="palette-input"
-              value={paletteQuery}
-              onChange={(e) => setPaletteQuery(e.target.value)}
-              placeholder="Search Kiro repos, WebView apps, or workspace actions..."
-            />
-            <div className="palette-list">
-              {(config?.repos ?? [])
-                .filter((r) =>
-                  `${r.name} ${r.path} ${r.group || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())
-                )
-                .map((r) => {
-                  const rs = repoStatuses.find((s) => s.id === r.id);
-                  return (
-                    <button
-                      key={`repo-${r.id}`}
-                      type="button"
-                      className="palette-item"
-                      onClick={() => handleLaunchKiro(r.id, r.name)}
-                    >
-                      <span>
-                        <strong>Kiro: {r.name}</strong>
-                        <small>
-                          {r.path}
-                          {rs?.branch ? ` • ${rs.branch}` : ''}
-                          {rs?.tasks_total > 0 ? ` • ${rs.tasks_done}/${rs.tasks_total} tasks` : ''}
-                        </small>
-                      </span>
-                      <span>
-                        {rs?.has_aidlc && <span className="pill">AI-DLC</span>}{' '}
-                        {r.group && <span className="pill">{r.group}</span>}
-                      </span>
-                    </button>
-                  );
-                })}
-              {(config?.apps ?? [])
-                .filter((a) =>
-                  `${a.name} ${a.url} ${a.profile || ''}`.toLowerCase().includes(paletteQuery.toLowerCase())
-                )
-                .map((a) => (
+      {paletteOpen && (() => {
+        const q = paletteQuery.toLowerCase();
+        const items = [
+          ...(config?.repos ?? [])
+            .filter((r) => `${r.name} ${r.path} ${r.group || ''}`.toLowerCase().includes(q))
+            .map((r) => {
+              const rs = repoStatuses.find((s) => s.id === r.id);
+              return {
+                key: `repo-${r.id}`,
+                title: `Kiro: ${r.name}`,
+                sub: `${r.path}${rs?.branch ? ` • ${rs.branch}` : ''}${rs?.tasks_total > 0 ? ` • ${rs.tasks_done}/${rs.tasks_total} tasks` : ''}`,
+                badges: [rs?.has_aidlc ? 'AI-DLC' : null, r.group || null].filter(Boolean),
+                run: () => handleLaunchKiro(r.id, r.name),
+              };
+            }),
+          ...(config?.apps ?? [])
+            .filter((a) => `${a.name} ${a.url} ${a.profile || ''}`.toLowerCase().includes(q))
+            .map((a) => ({
+              key: `app-${a.id}`,
+              title: `App: ${a.name}`,
+              sub: a.url,
+              badges: a.profile ? [`profile: ${a.profile}`] : [],
+              run: () => {
+                handleLaunchApp(a.id);
+                setPaletteOpen(false);
+              },
+            })),
+          ...[
+            { label: 'Re-Snap Open Windows to Monitors', run: () => handleApplyLayout(false) },
+            { label: 'Tile & Launch All Workspace Apps', run: () => handleApplyLayout(true) },
+            { label: 'Focus Mode (Ubuntu + Dashboard)', run: () => handleWorkspaceMode('focus') },
+            { label: 'Share-Safe Mode (Hide Slack/Outlook/Music)', run: () => handleWorkspaceMode('screenshare') },
+            { label: 'Triage Mode (Show All)', run: () => handleWorkspaceMode('triage') },
+            { label: 'Open Health & Updates', run: () => { setHealthView(true); refreshHealth(); } },
+          ]
+            .filter((act) => act.label.toLowerCase().includes(q))
+            .map((act) => ({
+              key: act.label,
+              title: act.label,
+              sub: '',
+              badges: ['Action'],
+              run: () => {
+                act.run();
+                setPaletteOpen(false);
+              },
+            })),
+        ];
+        const activeIdx = items.length ? Math.min(paletteIndex, items.length - 1) : 0;
+
+        return (
+          <div
+            className="palette-backdrop"
+            onClick={() => setPaletteOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command Palette"
+          >
+            <div className="palette-modal" onClick={(e) => e.stopPropagation()}>
+              <input
+                ref={paletteInputRef}
+                type="text"
+                className="palette-input"
+                value={paletteQuery}
+                onChange={(e) => {
+                  setPaletteQuery(e.target.value);
+                  setPaletteIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (!items.length) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setPaletteIndex((activeIdx + 1) % items.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setPaletteIndex((activeIdx - 1 + items.length) % items.length);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    items[activeIdx]?.run();
+                  }
+                }}
+                placeholder="Search Kiro repos, WebView apps, or workspace actions..."
+              />
+              <div className="palette-list">
+                {items.map((item, idx) => (
                   <button
-                    key={`app-${a.id}`}
+                    key={item.key}
                     type="button"
-                    className="palette-item"
-                    onClick={() => {
-                      handleLaunchApp(a.id);
-                      setPaletteOpen(false);
-                    }}
+                    className={`palette-item ${idx === activeIdx ? 'active' : ''}`}
+                    onMouseEnter={() => setPaletteIndex(idx)}
+                    onClick={item.run}
                   >
                     <span>
-                      <strong>App: {a.name}</strong>
-                      <small>{a.url}</small>
+                      <strong>{item.title}</strong>
+                      {item.sub && <small>{item.sub}</small>}
                     </span>
-                    {a.profile && <span className="pill">profile: {a.profile}</span>}
+                    {item.badges.length > 0 && (
+                      <span>
+                        {item.badges.map((b) => (
+                          <span key={b} className="pill">{b}</span>
+                        ))}
+                      </span>
+                    )}
                   </button>
                 ))}
-              {[
-                { label: 'Re-Snap Open Windows to Monitors', run: () => handleApplyLayout(false) },
-                { label: 'Tile & Launch All Workspace Apps', run: () => handleApplyLayout(true) },
-                { label: 'Focus Mode (Ubuntu + Dashboard)', run: () => handleWorkspaceMode('focus') },
-                { label: 'Share-Safe Mode (Hide Slack/Outlook/Music)', run: () => handleWorkspaceMode('screenshare') },
-                { label: 'Triage Mode (Show All)', run: () => handleWorkspaceMode('triage') },
-                { label: 'Open Health & Updates', run: () => { setHealthView(true); refreshHealth(); } },
-              ]
-                .filter((act) => act.label.toLowerCase().includes(paletteQuery.toLowerCase()))
-                .map((act) => (
-                  <button
-                    key={act.label}
-                    type="button"
-                    className="palette-item"
-                    onClick={() => {
-                      act.run();
-                      setPaletteOpen(false);
-                    }}
-                  >
-                    <span><strong>{act.label}</strong></span>
-                    <kbd>Action</kbd>
-                  </button>
-                ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <footer className="status-bar">
         <span>

@@ -330,9 +330,14 @@ body,
   cursor: pointer;
 }
 
-.palette-item:hover {
+.palette-item:hover,
+.palette-item.active {
   background: #21262d;
   border-color: #30363d;
+}
+
+.palette-item.active {
+  border-color: #58a6ff;
 }
 
 .palette-item span {

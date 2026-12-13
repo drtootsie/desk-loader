@@ -244,6 +244,46 @@ export default function App() {
     setHealthView(false);
   };
 
+  const buildSanitizedIssueBody = () => {
+    const version = updateInfo?.current_version ?? workspaceHealth?.version ?? '0.1.0';
+    const displayLines = monitors.length
+      ? monitors.map((m) => `M${m.index + 1}: ${m.width}x${m.height}${m.is_portrait ? ' (Portrait)' : ''}`).join(', ')
+      : 'Single-monitor fallback';
+    const wslLine = workspaceHealth
+      ? `${workspaceHealth.wsl_distro} (${workspaceHealth.wsl_running ? 'Online' : 'Offline'})`
+      : 'Unknown';
+
+    return [
+      '### Environment (Sanitized — zero URLs, repo paths, or PII)',
+      `- **Desk Loader:** v${version}`,
+      `- **Monitors (${monitors.length || 1}):** ${displayLines}`,
+      `- **Active Profile:** ${activeProfile}`,
+      `- **WSL:** ${wslLine}`,
+      `- **Configured Counts:** ${config?.apps?.length ?? 0} apps, ${config?.repos?.length ?? 0} repos`,
+      '',
+      '### What Happened / Feedback',
+      '- ',
+    ].join('\n');
+  };
+
+  const handleReportIssue = async (openBrowser = false) => {
+    const body = buildSanitizedIssueBody();
+    try {
+      await navigator.clipboard?.writeText(body);
+      setStatusMsg('Copied sanitized diagnostics to clipboard');
+    } catch {
+      // clipboard may be restricted in preview
+    }
+    if (openBrowser) {
+      const url = `https://github.com/drtootsie/desk-loader/issues/new?title=${encodeURIComponent(
+        '[Feedback] '
+      )}&body=${encodeURIComponent(body)}`;
+      await invoke('open_url_in_browser', { url }).catch((err) =>
+        setStatusMsg(`Failed to open GitHub Issues: ${err}`)
+      );
+    }
+  };
+
   const handleCheckUpdates = async () => {
     setCheckingUpdate(true);
     try {
@@ -584,6 +624,20 @@ export default function App() {
                       Download v{updateInfo.latest_version}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="app-btn"
+                    onClick={() => handleReportIssue(false)}
+                  >
+                    Copy Sanitized Diagnostics
+                  </button>
+                  <button
+                    type="button"
+                    className="app-btn"
+                    onClick={() => handleReportIssue(true)}
+                  >
+                    Report GitHub Issue
+                  </button>
                 </div>
               </div>
             </div>
@@ -625,6 +679,8 @@ export default function App() {
             { label: 'Share-Safe Mode (Hide Slack/Outlook/Music)', run: () => handleWorkspaceMode('screenshare') },
             { label: 'Triage Mode (Show All)', run: () => handleWorkspaceMode('triage') },
             { label: 'Open Health & Updates', run: () => { setHealthView(true); refreshHealth(); } },
+            { label: 'Report Issue (Sanitized Diagnostics)', run: () => handleReportIssue(true) },
+            { label: 'Copy Sanitized Diagnostics', run: () => handleReportIssue(false) },
           ]
             .filter((act) => act.label.toLowerCase().includes(q))
             .map((act) => ({

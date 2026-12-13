@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Desk Loader — Multi-Monitor Windows + WSL2 Cockpit</title>
+    <meta
+      name="description"
+      content="Open-source Tauri v2 + Rust + WebView2 workspace loader for Windows + WSL2: Ubuntu terminal tabs, Outlook/Teams/Slack/YouTube Music, adaptive multi-monitor tiling, and Kiro/AI-DLC repo switching."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <div class="container">
+        <span class="badge">MIT Open Source · Tauri v2 · Windows + WSL2</span>
+        <h1>Desk Loader</h1>
+        <p class="lead">
+          Turn a locked-down Windows + WSL2 laptop into one cohesive cockpit: embedded Ubuntu terminal tabs,
+          WebView2 SSO shells for Outlook/Teams/Slack/YouTube Music, adaptive 1/2/3-monitor tiling, and a
+          <code>Ctrl+K</code> Kiro &amp; AI-DLC switcher.
+        </p>
+        <div class="cta-row">
+          <a class="btn primary" href="https://github.com/drtootsie/desk-loader/releases/latest">Download Windows Installer</a>
+          <a class="btn" href="https://github.com/drtootsie/desk-loader">View on GitHub</a>
+          <a class="btn" href="#quickstart">Quickstart</a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section id="screenshots">
+        <h2>Inside Desk Loader</h2>
+        <p class="section-sub">
+          Zero Graph API tokens, zero Electron bloat—native WebView2 sessions + portable PTY over <code>wsl.exe -d Ubuntu</code>.
+        </p>
+        <div class="shot-grid">
+          <figure class="shot-card">
+            <img src="assets/main-workspace.png" alt="Desk Loader main workspace with Ubuntu terminal tab, app sidebar, and status bar" />
+            <figcaption>
+              <strong>1. Terminal + App Cockpit</strong> — Embedded Ubuntu PTY tabs, <code>Ctrl+L</code> URL bar, Focus / Share-Safe / Triage modes, <code>Re-Snap</code>, and live readiness + Focus/Comms status bar.
+            </figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/command-palette.png" alt="Desk Loader Ctrl+K Command Palette with Kiro repos, WebView2 apps, and workspace actions" />
+            <figcaption>
+              <strong>2. Global Hotkey (<code>Ctrl+Shift+Space</code>) + <code>Ctrl+K</code></strong> — Jump between Kiro/AI-DLC repos (with live Git branch &amp; task counts), IAM-isolated WebView2 profiles, and monitor actions using <code>↑/↓</code> + <code>Enter</code>.
+            </figcaption>
+          </figure>
+          <figure class="shot-card">
+            <img src="assets/health-updates.png" alt="Desk Loader Health & Updates view showing Focus vs Comms, WSL2 ports, Kiro repos, and GitHub release updater" />
+            <figcaption>
+              <strong>3. Health, Ports &amp; Updates</strong> — Track Focus vs. Comms time, WSL2 uptime, localhost port probes (<code>:8000 UP</code>), Kiro repo progress, optional local readiness widgets, and sanitized GitHub issue reporting.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="architecture">
+        <h2>How It Works</h2>
+        <div class="arch-grid">
+          <div class="card">
+            <h3>Adaptive Monitor Profiles</h3>
+            <p>
+              Reads connected display geometry on launch (and on <strong>Re-Snap</strong>) to auto-select
+              <code>single</code>, <code>dual</code>, or <code>triple</code> layouts, respecting portrait side monitors with top/bottom splits.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Isolated WebView2 SSO Profiles</h3>
+            <p>
+              Each app can set <code>profile = "corp"</code> or <code>profile = "personal"</code>, storing cookies under
+              <code>%LOCALAPPDATA%\desk-loader\webview2-profiles\</code> so multiple tenants never collide.
+            </p>
+          </div>
+          <div class="card">
+            <h3>WSL2 → Windows Bridge (<code>:47890</code>)</h3>
+            <p>
+              Ubuntu scripts and CLI tools can open URLs in your Windows browser or inside Desk Loader via
+              <code>curl "http://127.0.0.1:47890/open?url=..."</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>WSL2 Path Translation for Kiro</h3>
+            <p>
+              <code>[[repos]]</code> entries written as <code>~/git/repo</code> or <code>/home/user/git/repo</code> launch Kiro inside WSL
+              and inspect <code>.git/HEAD</code> + <code>.kiro/specs/*/tasks.md</code> via <code>\\wsl.localhost\&lt;distro&gt;\...</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="quickstart">
+        <h2>Quickstart &amp; Configuration</h2>
+        <p class="section-sub">
+          Install via the Windows <code>.msi</code> / <code>-setup.exe</code> release, or update anytime from PowerShell:
+        </p>
+        <pre><code>.\scripts\update-desk-loader.ps1</code></pre>
+        <p class="section-sub">
+          Place your personal config at <code>%APPDATA%\desk-loader\config.toml</code> (never committed to Git):
+        </p>
+        <pre><code>hotkey = "Ctrl+Shift+Space"
+ports = [8000, 5173]
+status_widget_url = "http://localhost:8000/api/status-widget"
+
+[terminal]
+distro = "Ubuntu"
+command = "wsl.exe"
+args = ["-d", "Ubuntu"]
+
+[[apps]]
+id = "outlook"
+name = "Outlook"
+url = "https://outlook.office.com/mail/"
+profile = "corp"
+
+[[repos]]
+id = "iam"
+name = "IAM Platform"
+path = "~/git/iam-platform"
+group = "IAM"</code></pre>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Keyboard Shortcuts</h2>
+        <table>
+          <thead>
+            <tr><th>Shortcut</th><th>Action</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>Ctrl+Shift+Space</code></td><td>Global OS hotkey: summon Desk Loader &amp; open Command Palette</td></tr>
+            <tr><td><code>Ctrl+K</code></td><td>Open / close Command Palette (<code>↑/↓</code> + <code>Enter</code>)</td></tr>
+            <tr><td><code>Ctrl+L</code></td><td>Focus Quick Web URL bar</td></tr>
+            <tr><td><code>Ctrl+1 .. Ctrl+9</code></td><td>Focus or launch configured app 1–9</td></tr>
+            <tr><td><code>Ctrl+Shift+L</code></td><td>Tile &amp; launch all workspace apps across monitors</td></tr>
+            <tr><td><code>Ctrl+Shift+M</code></td><td>Toggle Share-Safe Mode (hide Slack, Outlook, YouTube Music)</td></tr>
+            <tr><td><code>Ctrl+Shift+T</code></td><td>Open new Ubuntu terminal tab</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container">
+        <span>Desk Loader · MIT License · <a href="https://github.com/drtootsie/desk-loader/issues">Report Issue</a></span>
+      </div>
+    </footer>
+  </body>
+</html>

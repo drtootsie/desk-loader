@@ -2,7 +2,11 @@
 
 An open-source, adaptive multi-monitor **Tauri v2 (Rust + WebView2)** workspace shell for Windows + WSL2.
 
-Consolidates your **Ubuntu WSL2 terminal**, **Outlook**, **Teams**, **Slack**, **YouTube Music**, **local dashboards**, and **browser launching** into one lightweight, config-driven launcher—with **zero Graph API dependencies** and persistent corporate SSO.
+📖 **[Read the Visual Guide & Quickstart (GitHub Pages)](https://www.pepperpancoast.com/desk-loader/)** · 📦 **[Download Latest Windows Release](https://github.com/drtootsie/desk-loader/releases/latest)**
+
+![Desk Loader Workspace](docs/assets/main-workspace.png)
+
+Consolidates your **Ubuntu WSL2 terminal**, **Outlook**, **Teams**, **Slack**, **YouTube Music**, **local dashboards**, **Kiro/AI-DLC repos (`Ctrl+K`)**, and **browser launching** into one lightweight, config-driven launcher—with **zero Graph API dependencies** and persistent corporate SSO.
 
 ## Features
 

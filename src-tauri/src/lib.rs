@@ -261,8 +261,8 @@ fn fetch_status_widget(state: State<AppState>) -> Result<Option<health::StatusWi
 
 #[tauri::command]
 fn get_repo_statuses(state: State<AppState>) -> Result<Vec<health::RepoStatus>, String> {
-    let repos = state.config.lock().map_err(|e| e.to_string())?.repos.clone();
-    Ok(health::inspect_repos(&repos))
+    let cfg = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(health::inspect_repos(&cfg.repos, &cfg.terminal.distro))
 }
 
 #[tauri::command]

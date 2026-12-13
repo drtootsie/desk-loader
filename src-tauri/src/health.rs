@@ -96,13 +96,53 @@ pub fn probe_ports(ports: &[u16]) -> Vec<PortStatus> {
         .collect()
 }
 
-fn expand_repo_path(raw: &str) -> PathBuf {
+fn expand_repo_path(raw: &str, wsl_distro: &str, wsl_home: Option<&str>) -> PathBuf {
+    if cfg!(target_os = "windows") {
+        if raw.starts_with('/') {
+            return wsl_unc_path(wsl_distro, raw);
+        }
+        if raw == "~" || raw.starts_with("~/") {
+            if let Some(home) = wsl_home {
+                let rest = raw.strip_prefix("~/").unwrap_or("");
+                let linux = if rest.is_empty() {
+                    home.to_string()
+                } else {
+                    format!("{}/{}", home.trim_end_matches('/'), rest)
+                };
+                return wsl_unc_path(wsl_distro, &linux);
+            }
+        }
+        return PathBuf::from(raw);
+    }
+
     if let Some(rest) = raw.strip_prefix("~/") {
         if let Some(home) = dirs::home_dir() {
             return home.join(rest);
         }
     }
     PathBuf::from(raw)
+}
+
+fn wsl_unc_path(distro: &str, linux_path: &str) -> PathBuf {
+    let rel = linux_path.trim_start_matches('/').replace('/', "\\");
+    PathBuf::from(format!(r"\\wsl.localhost\{distro}\{rel}"))
+}
+
+fn query_wsl_home(distro: &str) -> Option<String> {
+    if !cfg!(target_os = "windows") {
+        return None;
+    }
+    let out = Command::new("wsl.exe")
+        .args(["-d", distro, "--", "sh", "-lc", "printf %s \"$HOME\""])
+        .output()
+        .ok()?;
+    if out.status.success() {
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !s.is_empty() {
+            return Some(s);
+        }
+    }
+    None
 }
 
 fn read_git_branch(root: &Path) -> Option<String> {
@@ -156,11 +196,19 @@ fn read_kiro_stats(root: &Path) -> (usize, usize, usize, bool) {
     (spec_count, tasks_done, tasks_total, has_aidlc)
 }
 
-pub fn inspect_repos(repos: &[RepoEntry]) -> Vec<RepoStatus> {
+pub fn inspect_repos(repos: &[RepoEntry], wsl_distro: &str) -> Vec<RepoStatus> {
+    let needs_wsl_home = cfg!(target_os = "windows")
+        && repos.iter().any(|r| r.path == "~" || r.path.starts_with("~/"));
+    let wsl_home = if needs_wsl_home {
+        query_wsl_home(wsl_distro)
+    } else {
+        None
+    };
+
     repos
         .iter()
         .map(|repo| {
-            let root = expand_repo_path(&repo.path);
+            let root = expand_repo_path(&repo.path, wsl_distro, wsl_home.as_deref());
             let exists = root.is_dir();
             if !exists {
                 return RepoStatus {
@@ -268,7 +316,7 @@ pub fn check_github_release(current_version: &str) -> Result<UpdateInfo, String>
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_repos, is_newer_version, probe_ports};
+    use super::{inspect_repos, is_newer_version, probe_ports, wsl_unc_path};
     use crate::config::RepoEntry;
     use std::fs;
     use std::net::TcpListener;
@@ -309,12 +357,15 @@ mod tests {
         )
         .unwrap();
 
-        let statuses = inspect_repos(&[RepoEntry {
-            id: "iam".into(),
-            name: "IAM".into(),
-            path: tmp.to_string_lossy().into_owned(),
-            group: Some("IAM".into()),
-        }]);
+        let statuses = inspect_repos(
+            &[RepoEntry {
+                id: "iam".into(),
+                name: "IAM".into(),
+                path: tmp.to_string_lossy().into_owned(),
+                group: Some("IAM".into()),
+            }],
+            "Ubuntu",
+        );
         assert_eq!(statuses.len(), 1);
         assert!(statuses[0].exists);
         assert_eq!(statuses[0].branch.as_deref(), Some("feat/aidlc"));
@@ -324,5 +375,14 @@ mod tests {
         assert!(statuses[0].has_aidlc);
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn builds_wsl_unc_paths() {
+        let unc = wsl_unc_path("Ubuntu", "/home/alice/git/desk-loader");
+        assert_eq!(
+            unc.to_string_lossy(),
+            r"\\wsl.localhost\Ubuntu\home\alice\git\desk-loader"
+        );
     }
 }

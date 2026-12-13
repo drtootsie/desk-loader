@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod config;
 pub mod layout;
 pub mod pty;
+pub mod usage;
 
 use config::{load_config, DeskConfig};
 use layout::{resolve_layout, MonitorRect, WindowBounds};
@@ -9,15 +10,19 @@ use pty::PtyManager;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
     AppHandle, LogicalPosition, LogicalSize, Manager, Position, Size, State, WebviewUrl,
-    WebviewWindowBuilder,
+    WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
+use usage::{UsageSummary, UsageTracker};
 
 pub struct AppState {
     pub config: Mutex<DeskConfig>,
     pub pty: PtyManager,
+    pub usage: UsageTracker,
 }
 
 fn sso_data_dir() -> Option<PathBuf> {
@@ -143,10 +148,58 @@ fn launch_app(app: AppHandle, state: State<AppState>, app_id: String) -> Result<
         .iter()
         .find(|a| a.id == app_id)
         .ok_or_else(|| format!("unknown app '{app_id}'"))?;
+    state.usage.record_focus(&app_id);
     let monitors = collect_monitors(&app);
     let (_, placements) = resolve_layout(&monitors, &cfg);
     let bounds = placements.into_iter().find(|b| b.app == app_id);
     open_url_window(&app, &app_cfg.id, &app_cfg.name, &app_cfg.url, bounds.as_ref())
+}
+
+#[tauri::command]
+fn get_usage_summary(state: State<AppState>) -> UsageSummary {
+    state.usage.summary()
+}
+
+#[tauri::command]
+fn set_workspace_mode(app: AppHandle, state: State<AppState>, mode: String) -> Result<String, String> {
+    match mode.as_str() {
+        "focus" => {
+            for id in ["outlook", "teams", "slack", "ytmusic"] {
+                if let Some(win) = app.get_webview_window(id) {
+                    let _ = win.minimize();
+                }
+            }
+            for id in ["loader", "dashboard"] {
+                if let Some(win) = app.get_webview_window(id) {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                }
+            }
+            if let Some(loader) = app.get_webview_window("loader") {
+                let _ = loader.set_focus();
+            }
+            state.usage.record_focus("loader");
+            Ok("focus".into())
+        }
+        "screenshare" => {
+            for id in ["slack", "outlook", "ytmusic"] {
+                if let Some(win) = app.get_webview_window(id) {
+                    let _ = win.hide();
+                }
+            }
+            Ok("screenshare".into())
+        }
+        "triage" => {
+            for id in ["outlook", "teams", "slack", "dashboard", "loader"] {
+                if let Some(win) = app.get_webview_window(id) {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                }
+            }
+            Ok("triage".into())
+        }
+        other => Err(format!("unknown workspace mode '{other}'")),
+    }
 }
 
 #[tauri::command]
@@ -201,11 +254,52 @@ pub fn run() {
         .manage(AppState {
             config: Mutex::new(cfg),
             pty: PtyManager::default(),
+            usage: UsageTracker::default(),
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Focused(true) = event {
+                let state = window.state::<AppState>();
+                state.usage.record_focus(window.label());
+            } else if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "loader" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .setup(move |app| {
             if bridge_enabled {
                 bridge::start_bridge(app.handle().clone(), bridge_port);
             }
+
+            let show_item = MenuItem::with_id(app, "show", "Show Loader", true, None::<&str>)?;
+            let focus_item = MenuItem::with_id(app, "focus", "Focus Mode", true, None::<&str>)?;
+            let share_item = MenuItem::with_id(app, "screenshare", "Screen-Share Mode", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit Desk Loader", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &focus_item, &share_item, &quit_item])?;
+
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("loader") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "focus" => {
+                        let state = app.state::<AppState>();
+                        let _ = set_workspace_mode(app.clone(), state, "focus".into());
+                    }
+                    "screenshare" => {
+                        let state = app.state::<AppState>();
+                        let _ = set_workspace_mode(app.clone(), state, "screenshare".into());
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -214,6 +308,8 @@ pub fn run() {
             preview_layout,
             apply_layout,
             launch_app,
+            get_usage_summary,
+            set_workspace_mode,
             open_url_in_browser,
             open_url_in_shell,
             pty_spawn,

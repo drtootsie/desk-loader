@@ -13,6 +13,13 @@ function normalizeUrl(raw) {
   return `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`;
 }
 
+function formatDuration(secs = 0) {
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.floor(mins / 60);
+  return `${hrs}h ${mins % 60}m`;
+}
+
 function TerminalPane({ tabId, active, onExit }) {
   const hostRef = useRef(null);
   const ptyIdRef = useRef(null);
@@ -117,10 +124,17 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(1);
   const [urlInput, setUrlInput] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const [usage, setUsage] = useState(null);
   const urlInputRef = useRef(null);
   const nextTabId = useRef(2);
 
   useEffect(() => {
+    const refreshUsage = () => {
+      invoke('get_usage_summary')
+        .then(setUsage)
+        .catch(() => {});
+    };
+
     (async () => {
       try {
         const [cfg, mons, preview] = await Promise.all([
@@ -131,10 +145,14 @@ export default function App() {
         setConfig(cfg);
         setMonitors(mons);
         setActiveProfile(preview[0]);
+        refreshUsage();
       } catch (err) {
         setStatusMsg(`Preview mode (${err})`);
       }
     })();
+
+    const timer = setInterval(refreshUsage, 15000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -146,6 +164,9 @@ export default function App() {
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         handleApplyLayout(true);
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        handleWorkspaceMode('screenshare');
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 't') {
         e.preventDefault();
         addTab();
@@ -183,6 +204,15 @@ export default function App() {
       setStatusMsg(`Applied '${profile}' layout across ${monitors.length} display(s)`);
     } catch (err) {
       setStatusMsg(`Layout error: ${err}`);
+    }
+  };
+
+  const handleWorkspaceMode = async (mode) => {
+    try {
+      await invoke('set_workspace_mode', { mode });
+      setStatusMsg(`Mode: ${mode}`);
+    } catch (err) {
+      setStatusMsg(`Mode error: ${err}`);
     }
   };
 
@@ -228,6 +258,22 @@ export default function App() {
         </nav>
 
         <div className="actions">
+          <button
+            type="button"
+            className="app-btn"
+            onClick={() => handleWorkspaceMode('focus')}
+            title="Minimize comms & focus Ubuntu + Dashboard"
+          >
+            Focus
+          </button>
+          <button
+            type="button"
+            className="app-btn"
+            onClick={() => handleWorkspaceMode('screenshare')}
+            title="Hide Slack/Outlook/Music before sharing screen (Ctrl+Shift+M)"
+          >
+            Share-Safe
+          </button>
           <button
             type="button"
             className="primary-btn"
@@ -289,7 +335,11 @@ export default function App() {
                 .join('  |  ')
             : 'Single-monitor fallback'}
         </span>
-        <span>{statusMsg || 'WSL bridge :47890 ready'}</span>
+        <span>
+          {usage
+            ? `Focus: ${formatDuration(usage.deep_work_sec)} | Comms: ${formatDuration(usage.comms_sec)} | ${usage.switches} switches`
+            : statusMsg || 'WSL bridge :47890 ready'}
+        </span>
       </footer>
     </div>
   );

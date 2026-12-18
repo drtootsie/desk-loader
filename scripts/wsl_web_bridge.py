@@ -295,8 +295,9 @@ def main() -> None:
 
     if args.launch_edge and shutil.which("powershell.exe"):
         edge_cmd = (
+            "$cdpProfile = Join-Path $env:LOCALAPPDATA 'desk-loader-edge'; "
             f"Start-Process msedge.exe -ArgumentList "
-            f"'--remote-debugging-port=9222','--app=http://{args.host}:{args.port}'"
+            f"'--remote-debugging-port=9222',\"--user-data-dir=$cdpProfile\",'--app=http://{args.host}:{args.port}'"
         )
         subprocess.Popen(["powershell.exe", "-NoProfile", "-Command", edge_cmd])
 

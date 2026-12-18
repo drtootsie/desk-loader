@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "web:serve": "npm run build && python3 scripts/wsl_web_bridge.py"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

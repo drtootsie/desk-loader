@@ -387,6 +387,25 @@ export default function App() {
     }
   };
 
+  const handleReloadConfig = async () => {
+    try {
+      const [cfg, mons, preview] = await Promise.all([
+        invoke('reload_config'),
+        invoke('get_monitors'),
+        invoke('preview_layout'),
+      ]);
+      setConfig(cfg);
+      setMonitors(mons);
+      setActiveProfile(preview[0]);
+      await refreshHealth();
+      setStatusMsg(
+        `Reloaded desk-loader.toml (${cfg?.apps?.length ?? 0} apps, ${cfg?.repos?.length ?? 0} repos)`
+      );
+    } catch (err) {
+      setStatusMsg(`Config reload failed: ${err}`);
+    }
+  };
+
   return (
     <div className="shell-root">
       <header className="top-bar">
@@ -431,6 +450,14 @@ export default function App() {
             title="Re-detect monitors and re-snap open windows after dock/undock"
           >
             Re-Snap
+          </button>
+          <button
+            type="button"
+            className="app-btn"
+            onClick={handleReloadConfig}
+            title="Hot-reload desk-loader.toml (apps, repos, ports, and layout profiles)"
+          >
+            Reload Config
           </button>
           <button
             type="button"

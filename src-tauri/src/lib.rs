@@ -127,6 +127,14 @@ fn get_config(state: State<AppState>) -> Result<DeskConfig, String> {
 }
 
 #[tauri::command]
+fn reload_config(state: State<AppState>) -> Result<DeskConfig, String> {
+    let fresh = load_config();
+    let mut guard = state.config.lock().map_err(|e| e.to_string())?;
+    *guard = fresh.clone();
+    Ok(fresh)
+}
+
+#[tauri::command]
 fn get_monitors(app: AppHandle) -> Vec<MonitorRect> {
     collect_monitors(&app)
 }
@@ -526,6 +534,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
+            reload_config,
             get_monitors,
             preview_layout,
             apply_layout,

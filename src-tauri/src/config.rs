@@ -313,7 +313,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let raw = format!(
-            "{without_ports}\nports = [8000, {{ port = 5173, label = \"Vite Dev\" }}, {{ port = 3000, label = \"   \" }}]\n"
+            "ports = [8000, {{ port = 5173, label = \"Vite Dev\" }}, {{ port = 3000, label = \"   \" }}]\n{without_ports}\n"
         );
         cfg = toml::from_str(&raw).expect("parse mixed ports");
         assert_eq!(cfg.ports.len(), 3);
@@ -334,7 +334,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         let raw = format!(
-            "{without_roots}\nrepo_roots = [\"~/git\", \"C:\\\\Users\\\\dev\\\\git\", \"\\\\\\\\wsl.localhost\\\\Ubuntu\\\\home\\\\dev\\\\git\"]\n"
+            "repo_roots = [\"~/git\", \"C:\\\\Users\\\\dev\\\\git\", \"\\\\\\\\wsl.localhost\\\\Ubuntu\\\\home\\\\dev\\\\git\"]\n{without_roots}\n"
         );
         let cfg: DeskConfig = toml::from_str(&raw).expect("parse repo_roots");
         assert_eq!(cfg.repo_roots.len(), 3);

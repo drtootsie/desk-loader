@@ -1,5 +1,6 @@
 use crate::config::{DeskConfig, MonitorProfile, Placement, Zone};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MonitorRect {
@@ -114,6 +115,84 @@ pub fn resolve_layout(monitors: &[MonitorRect], cfg: &DeskConfig) -> (String, Ve
     (profile_name, bounds)
 }
 
+/// Build a deterministic fingerprint of the current monitor topology so display
+/// additions, removals, moves, resolution changes, and DPI scale changes are detected.
+pub fn topology_fingerprint(monitors: &[MonitorRect]) -> String {
+    monitors
+        .iter()
+        .map(|m| {
+            let scale_pct = (m.scale_factor * 100.0).round() as i64;
+            format!(
+                "{}:{}:{},{}:{}x{}@{}[{}]",
+                m.index,
+                m.name,
+                m.x,
+                m.y,
+                m.width,
+                m.height,
+                scale_pct,
+                if m.is_portrait { "P" } else { "L" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+/// Debounces transient monitor topology changes (such as docking/undocking) so
+/// `apply_layout(false)` runs once after the display configuration settles.
+#[derive(Debug, Clone)]
+pub struct TopologyDebouncer {
+    debounce: Duration,
+    last_fingerprint: Option<String>,
+    pending_fingerprint: Option<String>,
+    pending_since: Option<Instant>,
+}
+
+impl TopologyDebouncer {
+    pub fn new(debounce: Duration) -> Self {
+        Self {
+            debounce,
+            last_fingerprint: None,
+            pending_fingerprint: None,
+            pending_since: None,
+        }
+    }
+
+    /// Observe the current monitor topology fingerprint at `now`.
+    /// Returns `Some(fingerprint)` once when a new topology has remained stable
+    /// for at least `self.debounce` after the initial baseline is recorded.
+    pub fn observe(&mut self, fingerprint: String, now: Instant) -> Option<String> {
+        let Some(last) = self.last_fingerprint.as_ref() else {
+            self.last_fingerprint = Some(fingerprint);
+            return None;
+        };
+
+        if last == &fingerprint {
+            self.pending_fingerprint = None;
+            self.pending_since = None;
+            return None;
+        }
+
+        if self.pending_fingerprint.as_ref() != Some(&fingerprint) {
+            self.pending_fingerprint = Some(fingerprint);
+            self.pending_since = Some(now);
+            return None;
+        }
+
+        if self
+            .pending_since
+            .is_some_and(|since| now.duration_since(since) >= self.debounce)
+        {
+            let settled = self.pending_fingerprint.take()?;
+            self.pending_since = None;
+            self.last_fingerprint = Some(settled.clone());
+            return Some(settled);
+        }
+
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +251,89 @@ mod tests {
         assert_eq!(yt.monitor_index, 2);
         assert_eq!(yt.x, 4480);
         assert_eq!(yt.y, 540);
+    }
+
+    #[test]
+    fn topology_fingerprint_detects_count_position_size_and_scale_changes() {
+        let single = vec![mon(0, 0, 1920, 1080)];
+        let dual = vec![mon(0, 0, 1920, 1080), mon(1, 1920, 1920, 1080)];
+        let mut scaled = single.clone();
+        scaled[0].scale_factor = 1.5;
+
+        let fp_single = topology_fingerprint(&single);
+        assert_eq!(fp_single, topology_fingerprint(&single));
+        assert_ne!(fp_single, topology_fingerprint(&dual));
+        assert_ne!(fp_single, topology_fingerprint(&scaled));
+    }
+
+    #[test]
+    fn topology_debouncer_ignores_initial_baseline_and_unchanged_polls() {
+        let t0 = Instant::now();
+        let mut debouncer = TopologyDebouncer::new(Duration::from_millis(1500));
+        let fp = topology_fingerprint(&[mon(0, 0, 1920, 1080)]);
+
+        assert_eq!(debouncer.observe(fp.clone(), t0), None);
+        assert_eq!(
+            debouncer.observe(fp, t0 + Duration::from_secs(5)),
+            None
+        );
+    }
+
+    #[test]
+    fn topology_debouncer_waits_for_debounce_and_fires_once() {
+        let t0 = Instant::now();
+        let mut debouncer = TopologyDebouncer::new(Duration::from_millis(1500));
+        let single = topology_fingerprint(&[mon(0, 0, 1920, 1080)]);
+        let dual = topology_fingerprint(&[mon(0, 0, 1920, 1080), mon(1, 1920, 1920, 1080)]);
+
+        assert_eq!(debouncer.observe(single, t0), None);
+        assert_eq!(
+            debouncer.observe(dual.clone(), t0 + Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(
+            debouncer.observe(dual.clone(), t0 + Duration::from_millis(2000)),
+            None
+        );
+        assert_eq!(
+            debouncer.observe(dual.clone(), t0 + Duration::from_millis(2500)),
+            Some(dual.clone())
+        );
+        // Subsequent polls with the same settled topology do not re-trigger.
+        assert_eq!(
+            debouncer.observe(dual, t0 + Duration::from_secs(10)),
+            None
+        );
+    }
+
+    #[test]
+    fn topology_debouncer_resets_when_topology_flaps_or_reverts() {
+        let t0 = Instant::now();
+        let mut debouncer = TopologyDebouncer::new(Duration::from_millis(1500));
+        let single = topology_fingerprint(&[mon(0, 0, 1920, 1080)]);
+        let dual = topology_fingerprint(&[mon(0, 0, 1920, 1080), mon(1, 1920, 1920, 1080)]);
+        let triple = topology_fingerprint(&[
+            mon(0, 0, 1920, 1080),
+            mon(1, 1920, 1920, 1080),
+            mon(2, 3840, 1920, 1080),
+        ]);
+
+        assert_eq!(debouncer.observe(single.clone(), t0), None);
+        assert_eq!(debouncer.observe(dual, t0 + Duration::from_millis(500)), None);
+        // Reverts back to single before debounce expires -> cancels pending change.
+        assert_eq!(debouncer.observe(single, t0 + Duration::from_millis(1200)), None);
+        // Flaps to triple -> starts a fresh debounce window from t0 + 2000ms.
+        assert_eq!(
+            debouncer.observe(triple.clone(), t0 + Duration::from_millis(2000)),
+            None
+        );
+        assert_eq!(
+            debouncer.observe(triple.clone(), t0 + Duration::from_millis(3000)),
+            None
+        );
+        assert_eq!(
+            debouncer.observe(triple.clone(), t0 + Duration::from_millis(3600)),
+            Some(triple)
+        );
     }
 }

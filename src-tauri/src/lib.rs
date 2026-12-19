@@ -6,10 +6,11 @@ pub mod pty;
 pub mod usage;
 
 use config::{load_config, DeskConfig};
-use layout::{resolve_layout, MonitorRect, WindowBounds};
+use layout::{resolve_layout, topology_fingerprint, MonitorRect, TopologyDebouncer, WindowBounds};
 use pty::PtyManager;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -146,11 +147,13 @@ fn preview_layout(app: AppHandle, state: State<AppState>) -> Result<(String, Vec
     Ok(resolve_layout(&monitors, &cfg))
 }
 
-#[tauri::command]
-fn apply_layout(app: AppHandle, state: State<AppState>, launch_missing: bool) -> Result<String, String> {
-    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
-    let monitors = collect_monitors(&app);
-    let (profile_name, placements) = resolve_layout(&monitors, &cfg);
+pub fn apply_layout_with_config(
+    app: &AppHandle,
+    cfg: &DeskConfig,
+    launch_missing: bool,
+) -> Result<String, String> {
+    let monitors = collect_monitors(app);
+    let (profile_name, placements) = resolve_layout(&monitors, cfg);
 
     for b in &placements {
         if b.app == "loader" {
@@ -164,7 +167,7 @@ fn apply_layout(app: AppHandle, state: State<AppState>, launch_missing: bool) ->
         if let Some(app_cfg) = cfg.apps.iter().find(|a| a.id == b.app) {
             if launch_missing || app.get_webview_window(&app_cfg.id).is_some() {
                 open_url_window_with_profile(
-                    &app,
+                    app,
                     &app_cfg.id,
                     &app_cfg.name,
                     &app_cfg.url,
@@ -176,6 +179,12 @@ fn apply_layout(app: AppHandle, state: State<AppState>, launch_missing: bool) ->
     }
 
     Ok(profile_name)
+}
+
+#[tauri::command]
+fn apply_layout(app: AppHandle, state: State<AppState>, launch_missing: bool) -> Result<String, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
+    apply_layout_with_config(&app, &cfg, launch_missing)
 }
 
 #[tauri::command]
@@ -459,6 +468,58 @@ fn install_panic_hook(crash: config::CrashConfig) {
     }));
 }
 
+fn start_monitor_watcher(app: AppHandle) {
+    let _ = std::thread::Builder::new()
+        .name("monitor-watcher".into())
+        .spawn(move || {
+            let poll_interval = Duration::from_millis(1200);
+            let mut debouncer = TopologyDebouncer::new(Duration::from_millis(1500));
+
+            loop {
+                std::thread::sleep(poll_interval);
+
+                let monitors = collect_monitors(&app);
+                if monitors.is_empty() {
+                    // Skip transient empty monitor lists during display driver resets.
+                    continue;
+                }
+
+                let fingerprint = topology_fingerprint(&monitors);
+                if debouncer.observe(fingerprint, Instant::now()).is_none() {
+                    continue;
+                }
+
+                let cfg = match app.state::<AppState>().config.lock() {
+                    Ok(guard) => guard.clone(),
+                    Err(_) => continue,
+                };
+                if !cfg.auto_resnap_on_display_change {
+                    continue;
+                }
+
+                let monitor_count = monitors.len();
+                let app_handle = app.clone();
+                let _ = app.run_on_main_thread(move || {
+                    match apply_layout_with_config(&app_handle, &cfg, false) {
+                        Ok(profile) => {
+                            let _ = app_handle.emit(
+                                "desk://layout-applied",
+                                serde_json::json!({
+                                    "profile": profile,
+                                    "monitors": monitor_count,
+                                    "reason": "display-change",
+                                }),
+                            );
+                        }
+                        Err(err) => {
+                            eprintln!("desk-loader: auto-resnap failed: {err}");
+                        }
+                    }
+                });
+            }
+        });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let cfg = load_config();
@@ -490,6 +551,7 @@ pub fn run() {
             if bridge_enabled {
                 bridge::start_bridge(app.handle().clone(), bridge_port);
             }
+            start_monitor_watcher(app.handle().clone());
 
             if let Some(hotkey) = hotkey_cfg.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 if let Err(err) = app.global_shortcut().on_shortcut(hotkey, |app, _shortcut, event| {

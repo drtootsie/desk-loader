@@ -165,14 +165,15 @@ impl UsageTracker {
 
         if dirty {
             let (deep_work_sec, comms_sec) = compute_buckets(&guard.totals);
+            let today = guard.today.clone();
             let snapshot = DailyUsage {
-                date: guard.today.clone(),
+                date: today.clone(),
                 switches: guard.switches,
                 deep_work_sec,
                 comms_sec,
                 totals: guard.totals.clone(),
             };
-            guard.history.insert(guard.today.clone(), snapshot);
+            guard.history.insert(today, snapshot);
             if let Some(store_path) = &guard.store_path {
                 save_daily_store(store_path, &guard.history);
             }

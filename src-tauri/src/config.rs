@@ -92,6 +92,33 @@ impl Default for CrashConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum PortEntry {
+    Number(u16),
+    Named {
+        port: u16,
+        #[serde(default)]
+        label: Option<String>,
+    },
+}
+
+impl PortEntry {
+    pub fn port(&self) -> u16 {
+        match self {
+            PortEntry::Number(p) => *p,
+            PortEntry::Named { port, .. } => *port,
+        }
+    }
+
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            PortEntry::Number(_) => None,
+            PortEntry::Named { label, .. } => label.as_deref().filter(|s| !s.trim().is_empty()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeskConfig {
     pub terminal: TerminalConfig,
@@ -103,7 +130,9 @@ pub struct DeskConfig {
     #[serde(default)]
     pub status_widget_url: Option<String>,
     #[serde(default)]
-    pub ports: Vec<u16>,
+    pub ports: Vec<PortEntry>,
+    #[serde(default)]
+    pub repo_roots: Vec<String>,
     #[serde(default)]
     pub repos: Vec<RepoEntry>,
     pub apps: Vec<AppEntry>,
@@ -185,6 +214,7 @@ impl Default for DeskConfig {
             hotkey: default_hotkey(),
             status_widget_url: None,
             ports: vec![],
+            repo_roots: vec![],
             repos: vec![],
             apps: vec![
                 AppEntry {

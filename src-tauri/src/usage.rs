@@ -132,21 +132,19 @@ impl UsageTracker {
     }
 
     pub fn record_focus(&self, app_id: &str) {
+        self.record_focus_with_date(app_id, &current_utc_date(), None);
+    }
+
+    fn record_focus_with_date(&self, app_id: &str, today: &str, elapsed_override: Option<u64>) {
         let Ok(mut guard) = self.inner.lock() else {
             return;
         };
 
-        let today = current_utc_date();
-        if guard.today != today {
-            guard.today = today.clone();
-            guard.switches = 0;
-            guard.totals.clear();
-        }
-
         let now = Instant::now();
         let mut dirty = false;
+
         if let (Some(prev), Some(start)) = (guard.active_app.take(), guard.started_at.take()) {
-            let elapsed = now.duration_since(start).as_secs();
+            let elapsed = elapsed_override.unwrap_or_else(|| now.duration_since(start).as_secs());
             if elapsed >= 1 {
                 *guard.totals.entry(prev.clone()).or_insert(0) += elapsed;
                 if let Some(path) = &guard.log_path {
@@ -154,10 +152,33 @@ impl UsageTracker {
                 }
                 dirty = true;
             }
-            if prev != app_id {
+            if guard.today == today && prev != app_id {
                 guard.switches += 1;
                 dirty = true;
             }
+        }
+
+        if guard.today != today {
+            let prev_day = guard.today.clone();
+            let (deep_work_sec, comms_sec) = compute_buckets(&guard.totals);
+            let prev_snapshot = DailyUsage {
+                date: prev_day.clone(),
+                switches: guard.switches,
+                deep_work_sec,
+                comms_sec,
+                totals: guard.totals.clone(),
+            };
+            guard.history.insert(prev_day, prev_snapshot);
+
+            guard.today = today.to_string();
+            let existing = guard.history.get(today).cloned().unwrap_or_else(|| DailyUsage {
+                date: today.to_string(),
+                ..Default::default()
+            });
+            guard.switches = existing.switches;
+            guard.totals = existing.totals.clone();
+            guard.history.insert(today.to_string(), existing);
+            dirty = true;
         }
 
         guard.active_app = Some(app_id.to_string());
@@ -165,15 +186,15 @@ impl UsageTracker {
 
         if dirty {
             let (deep_work_sec, comms_sec) = compute_buckets(&guard.totals);
-            let today = guard.today.clone();
+            let today_key = guard.today.clone();
             let snapshot = DailyUsage {
-                date: today.clone(),
+                date: today_key.clone(),
                 switches: guard.switches,
                 deep_work_sec,
                 comms_sec,
                 totals: guard.totals.clone(),
             };
-            guard.history.insert(today, snapshot);
+            guard.history.insert(today_key, snapshot);
             if let Some(store_path) = &guard.store_path {
                 save_daily_store(store_path, &guard.history);
             }
@@ -200,7 +221,18 @@ impl UsageTracker {
         }
 
         let (deep_work_sec, comms_sec) = compute_buckets(&totals);
-        let mut daily_history: Vec<DailyUsage> = guard.history.values().cloned().collect();
+        let mut history_map = guard.history.clone();
+        history_map.insert(
+            guard.today.clone(),
+            DailyUsage {
+                date: guard.today.clone(),
+                switches: guard.switches,
+                deep_work_sec,
+                comms_sec,
+                totals: totals.clone(),
+            },
+        );
+        let mut daily_history: Vec<DailyUsage> = history_map.into_values().collect();
         daily_history.sort_by(|a, b| b.date.cmp(&a.date));
         daily_history.truncate(14);
 
@@ -271,11 +303,55 @@ mod tests {
         let store_path = temp_dir.join("usage.json");
         {
             let t1 = UsageTracker::with_paths(None, Some(store_path.clone()));
-            t1.record_focus("teams");
-            assert_eq!(t1.summary().switches, 1);
+            t1.record_focus_with_date("teams", &current_utc_date(), Some(45));
+            let s1 = t1.summary();
+            assert_eq!(s1.switches, 1);
+            assert_eq!(s1.deep_work_sec, 45);
         }
         let t2 = UsageTracker::with_paths(None, Some(store_path.clone()));
-        assert_eq!(t2.summary().switches, 1);
+        let s2 = t2.summary();
+        assert_eq!(s2.switches, 1);
+        assert_eq!(s2.deep_work_sec, 45);
+        assert!(!s2.daily_history.is_empty());
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn rolls_over_daily_usage_on_new_date() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "desk-loader-usage-rollover-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let store_path = temp_dir.join("usage.json");
+        let tracker = UsageTracker::with_paths(None, Some(store_path.clone()));
+
+        tracker.record_focus_with_date("loader", "2026-01-01", Some(0));
+        tracker.record_focus_with_date("teams", "2026-01-01", Some(120));
+        tracker.record_focus_with_date("loader", "2026-01-01", Some(60));
+        tracker.record_focus_with_date("dashboard", "2026-01-02", Some(30));
+
+        let s = tracker.summary();
+        assert_eq!(s.today, "2026-01-02");
+        assert_eq!(s.switches, 0);
+        let day1 = s
+            .daily_history
+            .iter()
+            .find(|d| d.date == "2026-01-01")
+            .expect("2026-01-01 entry should be preserved");
+        assert_eq!(day1.deep_work_sec, 150);
+        assert_eq!(day1.comms_sec, 60);
+        assert_eq!(day1.switches, 2);
+        assert!(s.daily_history.iter().any(|d| d.date == "2026-01-02"));
+
+        let raw = fs::read_to_string(&store_path).expect("usage.json should exist");
+        let parsed: HashMap<String, DailyUsage> =
+            serde_json::from_str(&raw).expect("valid usage.json");
+        assert!(parsed.contains_key("2026-01-01"));
+        assert!(parsed.contains_key("2026-01-02"));
+
         let _ = fs::remove_dir_all(&temp_dir);
     }
 }

@@ -627,9 +627,9 @@ export default function App() {
                   Focus: {formatDuration(usage?.deep_work_sec)} • Comms: {formatDuration(usage?.comms_sec)} •{' '}
                   {usage?.switches ?? 0} switches
                 </p>
-                {usage?.by_window && Object.keys(usage.by_window).length > 0 && (
+                {usage?.totals && Object.keys(usage.totals).length > 0 && (
                   <ul className="health-list">
-                    {Object.entries(usage.by_window)
+                    {Object.entries(usage.totals)
                       .sort((a, b) => b[1] - a[1])
                       .map(([win, secs]) => (
                         <li key={win}>
@@ -637,6 +637,18 @@ export default function App() {
                           <strong>{formatDuration(secs)}</strong>
                         </li>
                       ))}
+                  </ul>
+                )}
+                {usage?.daily_history?.length > 1 && (
+                  <ul className="health-list" aria-label="Recent Daily Usage">
+                    {usage.daily_history.slice(0, 7).map((day) => (
+                      <li key={day.date}>
+                        <span>{day.date === usage.today ? `${day.date} (today)` : day.date}</span>
+                        <strong>
+                          F {formatDuration(day.deep_work_sec)} • C {formatDuration(day.comms_sec)} • {day.switches} sw
+                        </strong>
+                      </li>
+                    ))}
                   </ul>
                 )}
               </div>
@@ -725,7 +737,7 @@ export default function App() {
                   </ul>
                 ) : (
                   <p className="health-sub">
-                    Add <code>[[repos]]</code> entries in <code>desk-loader.toml</code> to see Git branch and Kiro/AI-DLC task progress.
+                    Add <code>[[repos]]</code> or <code>repo_roots</code> in <code>desk-loader.toml</code> to see Git branch and Kiro/AI-DLC task progress.
                   </p>
                 )}
               </div>
@@ -787,8 +799,9 @@ export default function App() {
 
       {paletteOpen && (() => {
         const q = paletteQuery.toLowerCase();
+        const paletteRepos = repoStatuses.length > 0 ? repoStatuses : (config?.repos ?? []);
         const items = [
-          ...(config?.repos ?? [])
+          ...paletteRepos
             .filter((r) => `${r.name} ${r.path} ${r.group || ''}`.toLowerCase().includes(q))
             .map((r) => {
               const rs = repoStatuses.find((s) => s.id === r.id);

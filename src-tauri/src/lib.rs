@@ -227,8 +227,8 @@ fn get_workspace_health(state: State<AppState>) -> Result<health::WorkspaceHealt
 #[tauri::command]
 fn launch_kiro_repo(state: State<AppState>, repo_id_or_path: String) -> Result<(), String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?.clone();
-    let target = cfg
-        .repos
+    let all_repos = health::discover_repos(&cfg.repos, &cfg.repo_roots, &cfg.terminal.distro);
+    let target = all_repos
         .iter()
         .find(|r| r.id == repo_id_or_path)
         .map(|r| r.path.clone())

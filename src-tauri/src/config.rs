@@ -302,4 +302,44 @@ mod tests {
         let parsed: DeskConfig = toml::from_str(&toml_str).expect("deserialize config");
         assert!(!parsed.auto_resnap_on_display_change);
     }
+
+    #[test]
+    fn deserializes_mixed_port_entries() {
+        let mut cfg = DeskConfig::default();
+        let base = toml::to_string(&cfg).expect("serialize default config");
+        let without_ports = base
+            .lines()
+            .filter(|l| !l.starts_with("ports ="))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw = format!(
+            "{without_ports}\nports = [8000, {{ port = 5173, label = \"Vite Dev\" }}, {{ port = 3000, label = \"   \" }}]\n"
+        );
+        cfg = toml::from_str(&raw).expect("parse mixed ports");
+        assert_eq!(cfg.ports.len(), 3);
+        assert_eq!(cfg.ports[0].port(), 8000);
+        assert_eq!(cfg.ports[0].label(), None);
+        assert_eq!(cfg.ports[1].port(), 5173);
+        assert_eq!(cfg.ports[1].label(), Some("Vite Dev"));
+        assert_eq!(cfg.ports[2].port(), 3000);
+        assert_eq!(cfg.ports[2].label(), None);
+    }
+
+    #[test]
+    fn deserializes_repo_roots() {
+        let base = toml::to_string(&DeskConfig::default()).expect("serialize default config");
+        let without_roots = base
+            .lines()
+            .filter(|l| !l.starts_with("repo_roots ="))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw = format!(
+            "{without_roots}\nrepo_roots = [\"~/git\", \"C:\\\\Users\\\\dev\\\\git\", \"\\\\\\\\wsl.localhost\\\\Ubuntu\\\\home\\\\dev\\\\git\"]\n"
+        );
+        let cfg: DeskConfig = toml::from_str(&raw).expect("parse repo_roots");
+        assert_eq!(cfg.repo_roots.len(), 3);
+        assert_eq!(cfg.repo_roots[0], "~/git");
+        assert_eq!(cfg.repo_roots[1], r"C:\Users\dev\git");
+        assert_eq!(cfg.repo_roots[2], r"\\wsl.localhost\Ubuntu\home\dev\git");
+    }
 }

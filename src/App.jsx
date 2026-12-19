@@ -635,8 +635,11 @@ export default function App() {
                 {workspaceHealth?.ports?.length > 0 && (
                   <div className="port-pills">
                     {workspaceHealth.ports.map((p) => (
-                      <span key={p.port} className={`widget-pill ${p.open ? 'tone-good' : 'tone-bad'}`}>
-                        :{p.port} {p.open ? 'UP' : 'DOWN'}
+                      <span
+                        key={`${p.port}-${p.label || ''}`}
+                        className={`widget-pill ${p.open ? 'tone-good' : 'tone-bad'}`}
+                      >
+                        {p.label ? `${p.label} (:${p.port})` : `:${p.port}`} {p.open ? 'UP' : 'DOWN'}
                       </span>
                     ))}
                   </div>

@@ -8,8 +8,11 @@ hotkey = "Ctrl+Shift+Space"
 # Expected JSON: { "label": "Readiness", "value": "GREEN · RHR 48 · HRV 62", "tone": "good", "detail": "..." }
 # status_widget_url = "http://localhost:8000/api/status-widget"
 
-# Optional localhost TCP ports to probe in the Health & Updates tab (e.g. local API, Vite, SSH tunnel):
-# ports = [8000, 5173]
+# Optional localhost TCP ports to probe in the Health & Updates tab (numbers or { port, label } objects):
+# ports = [
+#   { port = 8000, label = "Health API" },
+#   { port = 5173, label = "Vite Dev" },
+# ]
 
 [terminal]
 # On Windows this runs `wsl.exe -d Ubuntu` (or your configured distro); on Linux it falls back to $SHELL.
@@ -73,6 +76,9 @@ auto_launch = true
 # name = "IAM Prod Console"
 # url = "https://portal.azure.com/"
 # profile = "iam-prod"
+
+# Optional: auto-discover 1-level git / .kiro / .aidlc repos under these root folders:
+# repo_roots = ["~/git"]
 
 # Optional: Kiro / AI-DLC repo shortcuts for the Ctrl+K Command Palette:
 # [[repos]]

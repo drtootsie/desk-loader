@@ -270,7 +270,11 @@ fn fetch_status_widget(state: State<AppState>) -> Result<Option<health::StatusWi
 #[tauri::command]
 fn get_repo_statuses(state: State<AppState>) -> Result<Vec<health::RepoStatus>, String> {
     let cfg = state.config.lock().map_err(|e| e.to_string())?;
-    Ok(health::inspect_repos(&cfg.repos, &cfg.terminal.distro))
+    Ok(health::inspect_repos_with_roots(
+        &cfg.repos,
+        &cfg.repo_roots,
+        &cfg.terminal.distro,
+    ))
 }
 
 #[tauri::command]

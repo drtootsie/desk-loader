@@ -24,6 +24,7 @@ fn default_tone() -> String {
 #[derive(Debug, Clone, Serialize)]
 pub struct PortStatus {
     pub port: u16,
+    pub label: Option<String>,
     pub open: bool,
 }
 
@@ -85,13 +86,18 @@ pub fn fetch_widget(url: &str) -> Result<StatusWidget, String> {
         .map_err(|e| format!("invalid status widget JSON: {e}"))
 }
 
-pub fn probe_ports(ports: &[u16]) -> Vec<PortStatus> {
+pub fn probe_ports(ports: &[crate::config::PortEntry]) -> Vec<PortStatus> {
     ports
         .iter()
-        .map(|&port| {
+        .map(|entry| {
+            let port = entry.port();
             let addr: SocketAddr = ([127, 0, 0, 1], port).into();
             let open = TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok();
-            PortStatus { port, open }
+            PortStatus {
+                port,
+                label: entry.label().map(|s| s.to_string()),
+                open,
+            }
         })
         .collect()
 }
@@ -197,15 +203,83 @@ fn read_kiro_stats(root: &Path) -> (usize, usize, usize, bool) {
 }
 
 pub fn inspect_repos(repos: &[RepoEntry], wsl_distro: &str) -> Vec<RepoStatus> {
+    inspect_repos_with_roots(repos, &[], wsl_distro)
+}
+
+/// Inspect explicitly configured `repos` plus 1-level child repositories discovered under `repo_roots`.
+pub fn inspect_repos_with_roots(
+    repos: &[RepoEntry],
+    repo_roots: &[String],
+    wsl_distro: &str,
+) -> Vec<RepoStatus> {
     let needs_wsl_home = cfg!(target_os = "windows")
-        && repos.iter().any(|r| r.path == "~" || r.path.starts_with("~/"));
+        && (repos.iter().any(|r| r.path == "~" || r.path.starts_with("~/"))
+            || repo_roots
+                .iter()
+                .any(|r| r == "~" || r.starts_with("~/")));
     let wsl_home = if needs_wsl_home {
         query_wsl_home(wsl_distro)
     } else {
         None
     };
 
-    repos
+    let mut combined: Vec<RepoEntry> = repos.to_vec();
+    let mut seen_paths: std::collections::HashSet<String> = repos
+        .iter()
+        .map(|r| {
+            let p = expand_repo_path(&r.path, wsl_distro, wsl_home.as_deref());
+            fs::canonicalize(&p)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .to_lowercase()
+        })
+        .collect();
+
+    for root_raw in repo_roots {
+        let root_dir = expand_repo_path(root_raw, wsl_distro, wsl_home.as_deref());
+        let Ok(entries) = fs::read_dir(&root_dir) else {
+            continue;
+        };
+        let mut children: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok().map(|de| de.path()))
+            .filter(|p| p.is_dir())
+            .collect();
+        children.sort();
+
+        for child in children {
+            let is_repo = child.join(".git").exists()
+                || child.join(".kiro").is_dir()
+                || child.join(".aidlc").is_dir();
+            if !is_repo {
+                continue;
+            }
+            let norm = fs::canonicalize(&child)
+                .unwrap_or_else(|_| child.clone())
+                .to_string_lossy()
+                .to_lowercase();
+            if !seen_paths.insert(norm) {
+                continue;
+            }
+            let name = child
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("repo")
+                .to_string();
+            let raw_child = if root_raw.starts_with('/') || root_raw.starts_with("~/") || root_raw == "~" {
+                format!("{}/{}", root_raw.trim_end_matches('/'), name)
+            } else {
+                child.to_string_lossy().to_string()
+            };
+            combined.push(RepoEntry {
+                id: format!("auto-{name}"),
+                name,
+                path: raw_child,
+                group: Some("Discovered".into()),
+            });
+        }
+    }
+
+    combined
         .iter()
         .map(|repo| {
             let root = expand_repo_path(&repo.path, wsl_distro, wsl_home.as_deref());
@@ -242,7 +316,11 @@ pub fn inspect_repos(repos: &[RepoEntry], wsl_distro: &str) -> Vec<RepoStatus> {
         .collect()
 }
 
-pub fn probe_workspace_health(distro: &str, ports: &[u16], usage: UsageSummary) -> WorkspaceHealth {
+pub fn probe_workspace_health(
+    distro: &str,
+    ports: &[crate::config::PortEntry],
+    usage: UsageSummary,
+) -> WorkspaceHealth {
     let (wsl_running, wsl_uptime) = if cfg!(target_os = "windows") {
         match Command::new("wsl.exe")
             .args(["-d", distro, "--", "uptime", "-p"])
@@ -416,10 +494,18 @@ mod tests {
         let closed_port = closed_listener.local_addr().unwrap().port();
         drop(closed_listener);
 
-        let results = probe_ports(&[open_port, closed_port]);
+        let results = probe_ports(&[
+            crate::config::PortEntry::Number(open_port),
+            crate::config::PortEntry::Named {
+                port: closed_port,
+                label: Some("Test API".into()),
+            },
+        ]);
         assert_eq!(results.len(), 2);
         assert!(results[0].open);
+        assert_eq!(results[0].label, None);
         assert!(!results[1].open);
+        assert_eq!(results[1].label.as_deref(), Some("Test API"));
     }
 
     #[test]

@@ -206,12 +206,13 @@ pub fn inspect_repos(repos: &[RepoEntry], wsl_distro: &str) -> Vec<RepoStatus> {
     inspect_repos_with_roots(repos, &[], wsl_distro)
 }
 
-/// Inspect explicitly configured `repos` plus 1-level child repositories discovered under `repo_roots`.
-pub fn inspect_repos_with_roots(
+/// Merge explicitly configured `repos` with 1-level child repositories discovered under `repo_roots`,
+/// deduplicating by canonicalized path while preserving explicit `[[repos]]` metadata.
+pub fn discover_repos(
     repos: &[RepoEntry],
     repo_roots: &[String],
     wsl_distro: &str,
-) -> Vec<RepoStatus> {
+) -> Vec<RepoEntry> {
     let needs_wsl_home = cfg!(target_os = "windows")
         && (repos.iter().any(|r| r.path == "~" || r.path.starts_with("~/"))
             || repo_roots
@@ -278,6 +279,28 @@ pub fn inspect_repos_with_roots(
             });
         }
     }
+
+    combined
+}
+
+/// Inspect explicitly configured `repos` plus 1-level child repositories discovered under `repo_roots`.
+pub fn inspect_repos_with_roots(
+    repos: &[RepoEntry],
+    repo_roots: &[String],
+    wsl_distro: &str,
+) -> Vec<RepoStatus> {
+    let needs_wsl_home = cfg!(target_os = "windows")
+        && (repos.iter().any(|r| r.path == "~" || r.path.starts_with("~/"))
+            || repo_roots
+                .iter()
+                .any(|r| r == "~" || r.starts_with("~/")));
+    let wsl_home = if needs_wsl_home {
+        query_wsl_home(wsl_distro)
+    } else {
+        None
+    };
+
+    let combined = discover_repos(repos, repo_roots, wsl_distro);
 
     combined
         .iter()
@@ -473,7 +496,10 @@ pub fn submit_github_issue(repo: &str, token: &str, title: &str, body: &str) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_repos, is_newer_version, probe_ports, sanitize_crash_text, wsl_unc_path};
+    use super::{
+        inspect_repos, inspect_repos_with_roots, is_newer_version, probe_ports,
+        sanitize_crash_text, wsl_unc_path,
+    };
     use crate::config::RepoEntry;
     use std::fs;
     use std::net::TcpListener;
@@ -563,5 +589,36 @@ mod tests {
         assert!(clean.contains("/home/<user>/secret"));
         assert!(clean.contains("<redacted-url>"));
         assert!(clean.contains("<redacted-token>"));
+    }
+
+    #[test]
+    fn discovers_repos_from_roots_and_dedupes_explicit() {
+        let tmp = std::env::temp_dir().join(format!("desk-loader-roots-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("alpha/.git")).unwrap();
+        fs::write(tmp.join("alpha/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::create_dir_all(tmp.join("beta/.kiro/specs/auth")).unwrap();
+        fs::create_dir_all(tmp.join("gamma/.aidlc")).unwrap();
+        fs::create_dir_all(tmp.join("notes")).unwrap();
+        fs::create_dir_all(tmp.join("explicit-one/.git")).unwrap();
+
+        let explicit = vec![RepoEntry {
+            id: "custom-one".into(),
+            name: "Custom One".into(),
+            path: tmp.join("explicit-one").to_string_lossy().into_owned(),
+            group: Some("Core".into()),
+        }];
+        let roots = vec![tmp.to_string_lossy().into_owned()];
+        let statuses = inspect_repos_with_roots(&explicit, &roots, "Ubuntu");
+
+        let ids: Vec<&str> = statuses.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["custom-one", "auto-alpha", "auto-beta", "auto-gamma"]);
+        assert_eq!(statuses[0].name, "Custom One");
+        assert_eq!(statuses[0].group.as_deref(), Some("Core"));
+        assert_eq!(statuses[1].branch.as_deref(), Some("main"));
+        assert_eq!(statuses[2].spec_count, 1);
+        assert!(statuses[3].has_aidlc);
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

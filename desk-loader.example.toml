@@ -15,6 +15,7 @@ auto_resnap_on_display_change = true
 # ports = [
 #   { port = 8000, label = "Health API" },
 #   { port = 5173, label = "Vite Dev" },
+#   3000,
 # ]
 
 [terminal]
@@ -80,8 +81,9 @@ auto_launch = true
 # url = "https://portal.azure.com/"
 # profile = "iam-prod"
 
-# Optional: auto-discover 1-level git / .kiro / .aidlc repos under these root folders:
-# repo_roots = ["~/git"]
+# Optional: auto-discover 1-level .git / .kiro / .aidlc repos under these root folders
+# (deduplicated against explicit [[repos]] below):
+# repo_roots = ["~/git", "C:\\Users\\you\\git", "\\\\wsl.localhost\\Ubuntu\\home\\you\\git"]
 
 # Optional: Kiro / AI-DLC repo shortcuts for the Ctrl+K Command Palette:
 # [[repos]]

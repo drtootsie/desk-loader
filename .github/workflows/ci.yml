@@ -6,6 +6,15 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'AGENTS.md'
+      - 'docs/**'
+      - 'LICENSE'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test-rust-and-frontend:
@@ -26,6 +35,7 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   build-windows:
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     needs: test-rust-and-frontend
     permissions:

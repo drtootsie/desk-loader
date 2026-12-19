@@ -127,6 +127,8 @@ pub struct DeskConfig {
     pub crash_reporting: CrashConfig,
     #[serde(default = "default_hotkey")]
     pub hotkey: Option<String>,
+    #[serde(default = "default_true")]
+    pub auto_resnap_on_display_change: bool,
     #[serde(default)]
     pub status_widget_url: Option<String>,
     #[serde(default)]
@@ -212,6 +214,7 @@ impl Default for DeskConfig {
             },
             crash_reporting: CrashConfig::default(),
             hotkey: default_hotkey(),
+            auto_resnap_on_display_change: true,
             status_widget_url: None,
             ports: vec![],
             repo_roots: vec![],
@@ -280,4 +283,23 @@ pub fn load_config() -> DeskConfig {
         }
     }
     DeskConfig::default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_resnap_defaults_to_true() {
+        assert!(DeskConfig::default().auto_resnap_on_display_change);
+    }
+
+    #[test]
+    fn auto_resnap_can_be_disabled_in_toml() {
+        let mut cfg = DeskConfig::default();
+        cfg.auto_resnap_on_display_change = false;
+        let toml_str = toml::to_string(&cfg).expect("serialize default config");
+        let parsed: DeskConfig = toml::from_str(&toml_str).expect("deserialize config");
+        assert!(!parsed.auto_resnap_on_display_change);
+    }
 }

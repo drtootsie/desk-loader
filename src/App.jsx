@@ -174,7 +174,7 @@ export default function App() {
       }
     })();
 
-    const timer = setInterval(refreshHealth, 15000);
+    let timer = setInterval(refreshHealth, 15000);
     let unlistenPalette = () => {};
     listen('desk://open-palette', () => {
       setPaletteQuery('');
@@ -184,6 +184,26 @@ export default function App() {
     })
       .then((fn) => {
         unlistenPalette = fn;
+      })
+      .catch(() => {});
+
+    let unlistenLayout = () => {};
+    listen('desk://layout-applied', async (event) => {
+      try {
+        const [mons, preview] = await Promise.all([
+          invoke('get_monitors'),
+          invoke('preview_layout'),
+        ]);
+        setMonitors(mons);
+        const profile = event?.payload?.profile ?? preview[0];
+        setActiveProfile(profile);
+        setStatusMsg(`Auto-snapped '${profile}' layout (${mons.length} display(s))`);
+      } catch {
+        // ignore in browser preview mode
+      }
+    })
+      .then((fn) => {
+        unlistenLayout = fn;
       })
       .catch(() => {});
 
@@ -211,6 +231,7 @@ export default function App() {
     return () => {
       clearInterval(timer);
       unlistenPalette();
+      unlistenLayout();
       window.removeEventListener('error', onUnhandledError);
       window.removeEventListener('unhandledrejection', onUnhandledError);
     };

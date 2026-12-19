@@ -4,6 +4,9 @@
 # Optional global OS shortcut to summon Desk Loader + open Ctrl+K Command Palette (set "" to disable):
 hotkey = "Ctrl+Shift+Space"
 
+# Automatically re-snap open windows (`apply_layout(false)`) when displays are added, removed, or resized:
+auto_resnap_on_display_change = true
+
 # Optional local status widget JSON endpoint (e.g. from your Local Dashboard):
 # Expected JSON: { "label": "Readiness", "value": "GREEN · RHR 48 · HRV 62", "tone": "good", "detail": "..." }
 # status_widget_url = "http://localhost:8000/api/status-widget"
